@@ -68,6 +68,8 @@
   td.num input { text-align: right; }
   td.ops { white-space: nowrap; width: 1%; }
   tr.added td { background: var(--add); }
+  tr.newrow td { border-top: 2px dashed #ccc; background: #fafafa; }
+  tr.newrow input::placeholder { color: #bbb; }
   td.changed { background: var(--edit); }
   td.pending { background: #ffe08a; }
   tr.deleted td { text-decoration: line-through; color: var(--muted); }
@@ -1080,10 +1082,66 @@ function tableHtml(section, cols, rows, baseRows, refOf) {
     const ref = refOf(r); const b = baseBy.get(ref);
     h += `<tr class="${b ? '' : 'added'}">` + cols.map(([f, , k]) => cellInput(section, ref, f, k, r[f], b ? b[f] : undefined, !!b)).join('') + rowOps(section, ref, i, rows.length) + '</tr>';
   });
-  if (!rows.length) h += `<tr><td colspan="${cols.length}" class="note">行がありません</td><td class="ops"><button class="small" data-act="add" data-section="${section}" data-ref="">＋</button></td></tr>`;
+  if (!rows.length) h += `<tr><td colspan="${cols.length}" class="note">行がありません</td><td class="ops"></td></tr>`;
+  h += newRowHtml(section, cols);
   const gone = baseRows.filter((b) => !rows.some((r) => refOf(r) === refOf(b)));
   for (const b of gone) h += '<tr class="deleted">' + cols.map(([f, , k]) => `<td class="${k === 'n' ? 'num' : ''}">${esc(k === 'n' ? yen(b[f]) : k === 'r' ? (b[f] * 100) + '%' : b[f])}</td>`).join('') + '<td class="note">削除済み</td></tr>';
   return h + '</table>';
+}
+// 表の下の「新しい行」: 項目を入れて「＋ 追加」で末尾に 1 行足す（すぐ保存）
+const COST_LABELS = ['清掃費', '簡易清掃費', '特別清掃費', 'リネン費', '消耗品費', '備品購入費', '工事・作業費', '現地対応費', '廃棄物処理費',
+  'インターネット利用料', '施設外帳場費', '賃料', 'Netflix利用料', '町会費', '固定資産税', '不動産取得税', 'その他'];
+function costLabelList() {
+  if (document.getElementById('costLabels')) return;
+  const dl = document.createElement('datalist'); dl.id = 'costLabels';
+  dl.innerHTML = COST_LABELS.map((l) => `<option value="${esc(l)}">`).join('');
+  document.body.appendChild(dl);
+}
+function newRowHtml(section, cols) {
+  costLabelList();
+  const tips = { sales: '予約サイト・日付が空なら追加料金の行になります', cost: '金額が空なら 単価 × 数量', line: '消費税が空なら 金額 × 税率（切り捨て）' };
+  const cells = cols.map(([f, label, k]) => {
+    const a = `data-new="${section}" data-nf="${f}"`;
+    if (k === 'r') return `<td><select ${a}><option value="0.1">10%</option><option value="0">0%（非課税）</option></select></td>`;
+    const ph = k === 'd' ? 'YYYY-MM-DD' : f === 'qty' ? '1' : label;
+    const list = section !== 'sales' && f === 'label' ? ' list="costLabels"' : '';
+    return `<td><input ${a} class="${k === 'n' ? 'num' : ''}" placeholder="${esc(ph)}"${list}></td>`;
+  }).join('');
+  let fac = '';
+  if (section === 'line' && S.doc.final.facilities.length > 1) {
+    fac = `<div class="note" style="margin-top:4px">施設: <select data-new="line" data-nf="claude_id">${S.doc.final.facilities.map((id) =>
+      `<option value="${esc(id)}">${esc(S.doc.names[id] || id)}</option>`).join('')}</select></div>`;
+  }
+  return `<tr class="newrow">${cells}<td class="ops"><button class="small" data-act="new-row" data-section="${section}" title="${esc(tips[section])}">＋ 追加</button>${fac}</td></tr>`;
+}
+function newRowValues(section) {
+  const v = { ...BLANK[section] };
+  const typed = new Set();
+  for (const el of document.querySelectorAll(`[data-new="${section}"]`)) {
+    const f = el.dataset.nf; const raw = String(el.value).trim();
+    if (f === 'rate') { v.rate = Number(el.value); continue; }
+    if (f === 'claude_id') { v.claude_id = el.value; continue; }
+    if (raw === '') continue;
+    const x = parseVal(f, raw);
+    if (Number.isNaN(x)) throw new Error('数字として読めません: ' + raw);
+    v[f] = x; typed.add(f);
+  }
+  if (section === 'cost') {
+    if (!v.label) throw new Error('摘要を入れてください');
+    if (!typed.has('qty')) v.qty = 1;
+    if (!typed.has('amountExcl')) v.amountExcl = Math.floor((v.unitPrice || 0) * (v.qty || 1));
+    if (!typed.has('unitPrice')) v.unitPrice = v.qty ? Math.floor(v.amountExcl / v.qty) : v.amountExcl;
+  } else if (section === 'line') {
+    if (!v.label) throw new Error('摘要を入れてください');
+    if (!v.claude_id) v.claude_id = S.doc.final.facilities[0] || '';
+    if (!typed.has('tax')) delete v.tax;   // 消費税は金額 × 税率で計算させる
+  } else {
+    if (!v.guest && !v.channel && !typed.has('received')) throw new Error('予約者か受取金額を入れてください');
+    v.kind = v.checkin ? 'booking' : 'fee';
+    if (v.kind === 'booking' && !typed.has('nights') && v.checkin && v.checkout) v.nights = Math.max(0, Math.round((Date.parse(v.checkout) - Date.parse(v.checkin)) / 86400000));
+    if (v.kind === 'booking' && !typed.has('roomFare') && typed.has('received')) v.roomFare = v.received - (v.cleaningFee || 0);
+  }
+  return v;
 }
 function totalBox(label, v, was) {
   return `<div>${label}<b>${yen(v)}</b>${was != null && was !== v ? `<span class="was">自動 ${yen(was)}</span>` : ''}</div>`;
@@ -1118,7 +1176,7 @@ function renderStatement() {
   $('#detail').innerHTML = `
     <h2>${esc(final.name)}</h2>
     <div class="meta">${esc(final.claude_id)}　物件№ ${esc(final.facility_no || '')}　請求先 ${esc(final.bill_to || '')}　料率 ${(final.commission_rate * 100).toFixed(1)}%</div>
-    <p class="note">黄色は自動生成から直した値（マウスを載せると元の値）、緑は手で足した行。数字を変えて「保存」すると差分として残り、合計は計算し直されます。行の追加・削除・並べ替えはすぐ保存します。</p>
+    <p class="note">黄色は自動生成から直した値（マウスを載せると元の値）、緑は手で足した行。数字を変えて「保存」すると差分として残り、合計は計算し直されます。各表のいちばん下の行に入れて「＋ 追加」で行を足せます。行の追加・削除・並べ替えはすぐ保存します。</p>
     <h3>【売上】</h3>${tableHtml('sales', SALES_COLS, final.sales, base.sales, (r) => r.ref)}
     <h3>【経費】</h3>
     <table><tr><th>運営代行手数料（税抜）</th><td class="num ${pc ? 'pending' : (final.commissionExcl !== base.commissionExcl ? 'changed' : '')}" style="width:180px">
@@ -1156,7 +1214,7 @@ function renderInvoice() {
   $('#detail').innerHTML = `
     <h2>${esc(final.bill_to)}</h2>
     <div class="meta">オーナー番号 ${esc(final.owner_no || '')}　施設: ${final.facilities.map((id) => esc(names[id] || id)).join('、')}</div>
-    <p class="note">③ は手直し後の ② から作り直し、その上にここでの手直しを重ねます。② を直したら、こちらに古い手直しが残っていないか確かめてください。金額・税率を変えると消費税は計算し直します（消費税の欄を直したときだけ手で決めた値）。</p>
+    <p class="note">③ は手直し後の ② から作り直し、その上にここでの手直しを重ねます。② を直したら、こちらに古い手直しが残っていないか確かめてください。金額・税率を変えると消費税は計算し直します（消費税の欄を直したときだけ手で決めた値）。明細のいちばん下の行に入れて「＋ 追加」で行を足せます。</p>
     <h3>明細</h3>${tableHtml('line', LINE_COLS, final.lines, base.lines, (r) => r.ref)}
     <div class="totals">
       ${totalBox('小計（税抜）', final.subtotal, base.subtotal)}${totalBox('10％ 対象', final.taxable, base.taxable)}
@@ -1241,6 +1299,15 @@ $('#detail').addEventListener('click', async (ev) => {
     return;
   }
   if (S.pending.size && !confirm('保存していない変更があります。先に捨てて続けますか？')) return;
+  if (act === 'new-row') {
+    let values; try { values = newRowValues(section); } catch (e) { toast(e.message, 5000); return; }
+    S.pending.clear(); updateSavebar();
+    const all = rowsOf(section); const last = all.length ? refOfRow(section, all[all.length - 1]) : null;
+    const edit = { op: 'add', target: null, after: last, values, base: null, reason: $('#reason').value.trim() || null };
+    if (S.sel.kind === 'st') await commit([{ claude_id: S.doc.final.claude_id, section, ...edit }], [], '行を追加しました');
+    else await commit([], [{ bill_to: S.doc.final.bill_to, ...edit }], '行を追加しました');
+    return;
+  }
   S.pending.clear(); updateSavebar();
   const rows = rowsOf(section); const i = rows.findIndex((r) => refOfRow(section, r) === ref);
   const reason = $('#reason').value.trim() || null;
