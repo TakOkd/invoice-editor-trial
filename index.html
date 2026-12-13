@@ -112,6 +112,7 @@
       <button data-xls="sale">売上マスター（この月）</button>
     </div></span>
   <span class="who" id="who"></span>
+  <a id="ratesLink" href="rates/" style="display:none">料金表</a>
   <button id="logout" style="display:none">ログアウト</button>
 </header>
 <main>
@@ -1254,8 +1255,10 @@ Object.assign(window, { S, openDoc, renderList, openMonth });
 if (REMOTE) {
   $('#logout').style.display = '';
   const { data } = await sb.auth.getSession();
-  if (data.session) openMonth(false); else showLogin();
-  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') { $('#login').classList.remove('show'); openMonth(false); } });
+  // 料金表（市場分析側の画面。rates/ に置く）は rates_view のロールがある人にだけ出す
+  const showRates = () => api('/api/whoami').then((w) => { $('#ratesLink').style.display = w.rates ? '' : 'none'; }).catch(() => {});
+  if (data.session) { openMonth(false); showRates(); } else showLogin();
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') { $('#login').classList.remove('show'); openMonth(false); showRates(); } });
 } else {
   openMonth(false);
 }
