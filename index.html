@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>明細書の手直し（試用版）</title>
+<style>
+  :root { --line: #d9dde3; --muted: #6b7280; --edit: #fff4cc; --add: #e3f4e6; --warn: #b45309; --bad: #b91c1c; --accent: #1d4ed8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.5 -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif; color: #111827; background: #f6f7f9; }
+  header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 15px; margin: 0 12px 0 0; }
+  header .who { margin-left: auto; color: var(--muted); }
+  button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.small { padding: 1px 6px; font-size: 12px; }
+  input, select { font: inherit; }
+  main { display: grid; grid-template-columns: 330px 1fr; height: calc(100vh - 49px); }
+  #side { border-right: 1px solid var(--line); background: #fff; display: flex; flex-direction: column; min-height: 0; }
+  #side .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  #side .tabs button { flex: 1; border: 0; border-radius: 0; padding: 8px; }
+  #side .tabs button.on { box-shadow: inset 0 -2px var(--accent); font-weight: 600; }
+  #side .filter { padding: 8px; display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
+  #side .filter input[type=search] { flex: 1; padding: 4px 6px; }
+  #list { overflow: auto; flex: 1; }
+  #list .item { padding: 6px 10px; border-bottom: 1px solid #eef0f3; cursor: pointer; }
+  #list .item:hover { background: #f3f6fb; }
+  #list .item.on { background: #e8efff; }
+  #list .item .sub { color: var(--muted); font-size: 12px; display: flex; gap: 8px; }
+  .badge { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; background: #eef0f3; color: #374151; }
+  .badge.edit { background: var(--edit); }
+  .badge.warn { background: #fde7c7; color: var(--warn); }
+  .badge.bad { background: #fde2e2; color: var(--bad); }
+  #detail { overflow: auto; padding: 16px 20px 80px; }
+  #detail h2 { font-size: 16px; margin: 0 0 2px; }
+  #detail .meta { color: var(--muted); margin-bottom: 12px; }
+  h3 { font-size: 13px; margin: 18px 0 6px; }
+  table { border-collapse: collapse; background: #fff; width: 100%; }
+  th, td { border: 1px solid var(--line); padding: 2px 4px; vertical-align: middle; }
+  th { background: #f3f4f6; font-weight: 600; font-size: 12px; white-space: nowrap; }
+  td input, td select { width: 100%; border: 1px solid transparent; background: transparent; padding: 2px 3px; }
+  td input:focus, td select:focus { border-color: var(--accent); background: #fff; outline: none; }
+  td.num input { text-align: right; }
+  td.ops { white-space: nowrap; width: 1%; }
+  tr.added td { background: var(--add); }
+  td.changed { background: var(--edit); }
+  td.pending { background: #ffe08a; }
+  tr.deleted td { text-decoration: line-through; color: var(--muted); }
+  .totals { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-top: 10px; }
+  .totals div { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .totals b { display: block; font-size: 15px; }
+  .totals .was { color: var(--muted); font-size: 11px; }
+  .savebar { position: fixed; bottom: 0; left: 330px; right: 0; background: #fff; border-top: 1px solid var(--line); padding: 8px 20px; display: none; gap: 8px; align-items: center; }
+  .savebar.show { display: flex; }
+  .savebar input { flex: 1; padding: 4px 6px; }
+  .hist td { font-size: 12px; }
+  .hist .st-base_changed { color: var(--warn); font-weight: 600; }
+  .hist .st-orphan { color: var(--bad); font-weight: 600; }
+  .note { color: var(--muted); font-size: 12px; }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+  #login { position: fixed; inset: 0; background: rgba(246,247,249,.96); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #login.show { display: flex; }
+  #login form { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 24px 28px; width: 380px; display: grid; gap: 10px; }
+  #login input { padding: 6px 8px; }
+  #toast { position: fixed; right: 16px; top: 60px; background: #111827; color: #fff; padding: 8px 12px; border-radius: 6px; display: none; z-index: 5; max-width: 420px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>明細書の手直し <span class="note">試用版（Supabase）</span></h1>
+  <label>対象月 <input type="month" id="month"></label>
+  <button id="load">開く</button>
+  <button id="reload" title="Supabase の最新データ（請求書明細・売上）で作り直す">最新データで作り直す</button>
+  <span class="who" id="who"></span>
+  <button id="logout" style="display:none">ログアウト</button>
+</header>
+<main>
+  <section id="side">
+    <div class="tabs"><button data-tab="st" class="on">② 運営明細書</button><button data-tab="inv">③ オーナー請求書</button></div>
+    <div class="filter">
+      <input type="search" id="q" placeholder="施設名・管理番号・請求先で絞る">
+      <label class="note"><input type="checkbox" id="onlyFlag"> 要確認だけ</label>
+    </div>
+    <div id="list"></div>
+  </section>
+  <section id="detail"><div class="empty">対象月を開いて、左から明細書を選んでください。</div></section>
+</main>
+<div class="savebar" id="savebar">
+  <span id="pendingCount"></span>
+  <input id="reason" placeholder="直した理由（例: MBネクストは税抜請求のため）">
+  <button id="discard">やめる</button>
+  <button class="primary" id="save">保存</button>
+</div>
+<div id="toast"></div>
+<div id="login">
+  <form id="loginForm" onsubmit="return false">
+    <b>明細書の手直し — ログイン</b>
+    <input type="email" id="loginEmail" placeholder="メールアドレス" autocomplete="username" required>
+    <input type="password" id="loginPassword" placeholder="パスワード" autocomplete="current-password">
+    <button class="primary" id="passwordLogin">ログイン</button>
+    <span class="note">パスワードが無い人は、メールでログイン用のリンクとコードを受け取れます。</span>
+    <button id="sendLink">メールを送る</button>
+    <input id="loginCode" placeholder="メールに届いた6桁のコード（リンクを押した場合は不要）" inputmode="numeric" style="display:none">
+    <button id="verifyCode" style="display:none">コードでログイン</button>
+    <span class="note" id="loginMsg"></span>
+  </form>
+</div>
+
+<script type="module">
+// ── どこで動いているか ──
+// 127.0.0.1 / localhost: editor/server.ts の /api をそのまま使う（ログイン無し）
+// それ以外: Supabase Auth でログインし、Edge Function invoice-editor を呼ぶ
+const SUPABASE_URL = 'https://ehevchnnbschvgraxitn.supabase.co';
+const PUBLISHABLE_KEY = 'sb_publishable_VeKYS5gkeiZ0e1zfwA2zDw_wvxwV4sa';
+const REMOTE = !/^(127\.0\.0\.1|localhost)$/.test(location.hostname) || new URLSearchParams(location.search).has('remote');
+let sb = null;
+if (REMOTE) {
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
+}
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const yen = (n) => (n == null || n === '' ? '' : Number(n).toLocaleString('ja-JP'));
+const NUM = new Set(['guestCount', 'roomFare', 'cleaningFee', 'received', 'nights', 'unitPrice', 'qty', 'amountExcl', 'amount', 'tax', 'commissionExcl']);
+const parseVal = (f, v) => {
+  if (f === 'rate') return Number(v);
+  if (NUM.has(f)) { const s = String(v).replace(/[,¥\s]/g, ''); if (s === '') return f === 'guestCount' ? null : 0; const n = Number(s); return Number.isFinite(n) ? n : NaN; }
+  if (f === 'checkin' || f === 'checkout') return v ? v : null;
+  return v;
+};
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+function toast(msg, ms = 3500) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = 'none'), ms); }
+async function api(path, body) {
+  const headers = body ? { 'Content-Type': 'application/json' } : {};
+  let url = path;
+  if (REMOTE) {
+    const { data } = await sb.auth.getSession();
+    if (!data.session) { showLogin(); throw new Error('ログインしてください'); }
+    url = SUPABASE_URL + '/functions/v1/invoice-editor' + path;
+    headers.Authorization = 'Bearer ' + data.session.access_token;
+    headers.apikey = PUBLISHABLE_KEY;
+  }
+  const r = await fetch(url, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && REMOTE) { showLogin(j.error); throw new Error(j.error || 'ログインしてください'); }
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+window.api = api;
+
+// ── ログイン（Edge Function を使うときだけ） ──
+function showLogin(msg) { $('#login').classList.add('show'); if (msg) $('#loginMsg').textContent = msg; }
+$('#passwordLogin').onclick = async () => {
+  const email = $('#loginEmail').value.trim().toLowerCase(); const password = $('#loginPassword').value;
+  if (!email || !password) { $('#loginMsg').textContent = 'メールアドレスとパスワードを入れてください。'; return; }
+  $('#passwordLogin').disabled = true;
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  $('#passwordLogin').disabled = false; $('#loginPassword').value = '';
+  if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
+  $('#login').classList.remove('show');   // 月を開くのは onAuthStateChange（SIGNED_IN）
+};
+$('#loginPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#passwordLogin').click(); });
+$('#sendLink').onclick = async () => {
+  const email = $('#loginEmail').value.trim().toLowerCase(); if (!email) return;
+  $('#sendLink').disabled = true;
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+  $('#sendLink').disabled = false;
+  if (error) { $('#loginMsg').textContent = '送れませんでした: ' + error.message; return; }
+  $('#loginMsg').textContent = 'メールを送りました。リンクを押すか、届いたコードを入れてください。';
+  $('#loginCode').style.display = ''; $('#verifyCode').style.display = '';
+};
+$('#verifyCode').onclick = async () => {
+  const { error } = await sb.auth.verifyOtp({ email: $('#loginEmail').value.trim().toLowerCase(), token: $('#loginCode').value.trim(), type: 'email' });
+  if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
+  $('#login').classList.remove('show'); openMonth(false);
+};
+$('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+const S = { month: null, data: null, tab: 'st', sel: null, doc: null, pending: new Map() };
+// pending: key `${section}|${ref}` → { section, ref, values: {field: newValue}, base: {field: oldValue} }
+
+const SALES_COLS = [['channel', '予約サイト', 't'], ['checkin', 'チェックイン', 'd'], ['checkout', 'チェックアウト', 'd'], ['guest', '予約者', 't'],
+  ['guestCount', '人数', 'n'], ['roomFare', '宿泊料', 'n'], ['cleaningFee', '清掃料', 'n'], ['received', '受取金額', 'n'], ['nights', '稼働日', 'n'], ['note', '備考', 't']];
+const COST_COLS = [['label', '摘要', 't'], ['unitPrice', '単価（税抜）', 'n'], ['qty', '数量', 'n'], ['amountExcl', '金額（税抜）', 'n'], ['rate', '税率', 'r'], ['note', '備考', 't']];
+const LINE_COLS = [['label', '摘要', 't'], ['amount', '金額（税抜）', 'n'], ['rate', '税率', 'r'], ['tax', '消費税額', 'n'], ['note', '備考', 't']];
+const OP_JA = { add: '行を追加', update: '変更', delete: '行を削除' };
+const SEC_JA = { sales: '売上', cost: '経費', summary: '運営代行手数料' };
+const ST_JA = { applied: '当てた', base_changed: '要確認（元の値が変わった）', orphan: '当たらない（行が無い）' };
+
+// ── 月と一覧 ──
+async function openMonth(reload) {
+  const m = $('#month').value; if (!m) return;
+  if (S.pending.size && !confirm('保存していない変更を捨てますか？')) return;
+  S.pending.clear(); updateSavebar();
+  $('#list').innerHTML = '<div class="empty">読み込み中…</div>';
+  try {
+    S.data = await api('/api/month?m=' + m + (reload ? '&reload=1' : ''));
+    S.month = m; $('#who').textContent = '編集者: ' + S.data.editor + '　読込 ' + new Date(S.data.loadedAt).toLocaleTimeString('ja-JP');
+    localStorage.setItem('editor.month', m);
+    renderList();
+    if (S.sel) openDoc(S.sel.kind, S.sel.key);
+  } catch (e) { $('#list').innerHTML = '<div class="empty">読み込めませんでした: ' + esc(e.message) + '</div>'; }
+}
+function badges(x) {
+  return (x.edits ? `<span class="badge edit">手直し ${x.edits}</span>` : '')
+    + (x.review ? `<span class="badge warn">要確認 ${x.review}</span>` : '')
+    + (x.orphan ? `<span class="badge bad">当たらない ${x.orphan}</span>` : '');
+}
+function renderList() {
+  if (!S.data) return;
+  const q = $('#q').value.trim().toLowerCase(); const only = $('#onlyFlag').checked;
+  const hit = (s) => !q || s.toLowerCase().includes(q);
+  let html = '';
+  if (S.tab === 'st') {
+    for (const s of S.data.statements) {
+      if (!hit([s.name, s.claude_id, s.facility_no, s.bill_to].join(' '))) continue;
+      if (only && !s.review && !s.orphan) continue;
+      const on = S.sel && S.sel.kind === 'st' && S.sel.key === s.claude_id ? ' on' : '';
+      html += `<div class="item${on}" data-kind="st" data-key="${esc(s.claude_id)}"><div>${esc(s.name)} ${badges(s)}</div>
+        <div class="sub"><span>${esc(s.claude_id)}</span><span>経費 ${yen(s.costTotal)}${s.costTotal !== s.baseCostTotal ? '（自動 ' + yen(s.baseCostTotal) + '）' : ''}</span></div></div>`;
+    }
+  } else {
+    for (const v of S.data.invoices) {
+      if (!hit([v.bill_to, ...v.facilities].join(' '))) continue;
+      if (only && !v.review && !v.orphan) continue;
+      const on = S.sel && S.sel.kind === 'inv' && S.sel.key === v.bill_to ? ' on' : '';
+      html += `<div class="item${on}" data-kind="inv" data-key="${esc(v.bill_to)}"><div>${esc(v.bill_to)} ${badges(v)}</div>
+        <div class="sub"><span>${v.facilities.length} 施設</span><span>請求 ${yen(v.total)}${v.total !== v.baseTotal ? '（自動 ' + yen(v.baseTotal) + '）' : ''}</span></div></div>`;
+    }
+  }
+  $('#list').innerHTML = html || '<div class="empty">該当なし</div>';
+}
+
+// ── 明細を開く ──
+async function openDoc(kind, key) {
+  if (S.pending.size && !(S.sel && S.sel.kind === kind && S.sel.key === key) && !confirm('保存していない変更を捨てますか？')) return;
+  S.pending.clear(); updateSavebar();
+  S.sel = { kind, key }; renderList();
+  try {
+    S.doc = kind === 'st'
+      ? await api(`/api/statement?m=${S.month}&id=${encodeURIComponent(key)}`)
+      : await api(`/api/invoice?m=${S.month}&bill_to=${encodeURIComponent(key)}`);
+    kind === 'st' ? renderStatement() : renderInvoice();
+  } catch (e) { $('#detail').innerHTML = '<div class="empty">開けませんでした: ' + esc(e.message) + '</div>'; }
+}
+
+function cellInput(section, ref, field, kind, value, baseValue, hasBase) {
+  const pk = section + '|' + ref; const p = S.pending.get(pk);
+  const cur = p && field in p.values ? p.values[field] : value;
+  const cls = [kind === 'n' ? 'num' : '', p && field in p.values ? 'pending' : (hasBase && !same(value, baseValue) ? 'changed' : '')].join(' ');
+  const title = hasBase && !same(value, baseValue) ? ` title="自動生成: ${esc(baseValue)}"` : '';
+  const data = `data-section="${section}" data-ref="${esc(ref)}" data-field="${field}"`;
+  if (kind === 'r') return `<td class="${cls}"${title}><select ${data}><option value="0.1"${cur === 0.1 ? ' selected' : ''}>10%</option><option value="0"${cur === 0 ? ' selected' : ''}>0%（非課税）</option></select></td>`;
+  const v = kind === 'n' ? yen(cur) : (cur ?? '');
+  return `<td class="${cls}"${title}><input ${data} value="${esc(v)}"${kind === 'd' ? ' placeholder="YYYY-MM-DD"' : ''}></td>`;
+}
+function rowOps(section, ref, i, n) {
+  return `<td class="ops"><button class="small" data-act="up" data-section="${section}" data-ref="${esc(ref)}" ${i === 0 ? 'disabled' : ''} title="上へ">↑</button>`
+    + `<button class="small" data-act="down" data-section="${section}" data-ref="${esc(ref)}" ${i === n - 1 ? 'disabled' : ''} title="下へ">↓</button>`
+    + `<button class="small" data-act="add" data-section="${section}" data-ref="${esc(ref)}" title="この下に行を足す">＋</button>`
+    + `<button class="small" data-act="del" data-section="${section}" data-ref="${esc(ref)}" title="行を消す">✕</button></td>`;
+}
+function tableHtml(section, cols, rows, baseRows, refOf) {
+  const baseBy = new Map(baseRows.map((r) => [refOf(r), r]));
+  let h = '<table><tr>' + cols.map((c) => `<th>${c[1]}</th>`).join('') + '<th></th></tr>';
+  rows.forEach((r, i) => {
+    const ref = refOf(r); const b = baseBy.get(ref);
+    h += `<tr class="${b ? '' : 'added'}">` + cols.map(([f, , k]) => cellInput(section, ref, f, k, r[f], b ? b[f] : undefined, !!b)).join('') + rowOps(section, ref, i, rows.length) + '</tr>';
+  });
+  if (!rows.length) h += `<tr><td colspan="${cols.length}" class="note">行がありません</td><td class="ops"><button class="small" data-act="add" data-section="${section}" data-ref="">＋</button></td></tr>`;
+  const gone = baseRows.filter((b) => !rows.some((r) => refOf(r) === refOf(b)));
+  for (const b of gone) h += '<tr class="deleted">' + cols.map(([f, , k]) => `<td class="${k === 'n' ? 'num' : ''}">${esc(k === 'n' ? yen(b[f]) : k === 'r' ? (b[f] * 100) + '%' : b[f])}</td>`).join('') + '<td class="note">削除済み</td></tr>';
+  return h + '</table>';
+}
+function totalBox(label, v, was) {
+  return `<div>${label}<b>${yen(v)}</b>${was != null && was !== v ? `<span class="was">自動 ${yen(was)}</span>` : ''}</div>`;
+}
+function histHtml(edits, results, describe) {
+  if (!edits.length) return '<p class="note">手直しはありません。</p>';
+  const rs = new Map(results.filter(Boolean).map((r) => [r.id, r]));
+  let h = '<table class="hist"><tr><th>いつ・誰</th><th>どこ</th><th>操作</th><th>内容</th><th>理由・出どころ</th><th>状態</th><th></th></tr>';
+  for (const e of edits) {
+    const r = rs.get(e.id) || {};
+    const vals = Object.entries(e.values || {}).map(([k, v]) => `${k}: ${esc(e.base && k in e.base ? e.base[k] : '')} → ${esc(v)}`).join('<br>');
+    h += `<tr><td>${e.created_at ? new Date(e.created_at).toLocaleString('ja-JP') : ''}<br>${esc(e.created_by || '')}</td>
+      <td>${esc(describe(e))}</td><td>${e.move ? '並べ替え' + (Object.keys(e.values || {}).length ? '・変更' : '') : OP_JA[e.op]}</td><td>${vals}</td>
+      <td>${esc(e.reason || '')}<br><span class="note">${esc(e.source || '')}</span></td>
+      <td class="st-${r.status}">${esc(ST_JA[r.status] || '')}${r.detail ? '<br><span class="note">' + esc(r.detail) + '</span>' : ''}</td>
+      <td><button class="small" data-act="revoke" data-id="${e.id}">取消</button></td></tr>`;
+  }
+  return h + '</table>';
+}
+
+function renderStatement() {
+  const { base, final, edits, results } = S.doc;
+  const pc = S.pending.get('summary|');
+  const commission = pc ? pc.values.commissionExcl : final.commissionExcl;
+  const rowLabel = (e) => {
+    if (e.section === 'summary') return '運営代行手数料';
+    const rows = e.section === 'sales' ? [...final.sales, ...base.sales] : [...final.costs, ...base.costs];
+    const r = rows.find((x) => (e.section === 'sales' ? x.ref : x.key) === e.target);
+    const t = r ? (e.section === 'sales' ? [r.checkin, r.guest].filter(Boolean).join(' ') : r.label) : (e.values.label || e.values.guest || e.target || '');
+    return SEC_JA[e.section] + ': ' + t;
+  };
+  $('#detail').innerHTML = `
+    <h2>${esc(final.name)}</h2>
+    <div class="meta">${esc(final.claude_id)}　物件№ ${esc(final.facility_no || '')}　請求先 ${esc(final.bill_to || '')}　料率 ${(final.commission_rate * 100).toFixed(1)}%</div>
+    <p class="note">黄色は自動生成から直した値（マウスを載せると元の値）、緑は手で足した行。数字を変えて「保存」すると差分として残り、合計は計算し直されます。行の追加・削除・並べ替えはすぐ保存します。</p>
+    <h3>【売上】</h3>${tableHtml('sales', SALES_COLS, final.sales, base.sales, (r) => r.ref)}
+    <h3>【経費】</h3>
+    <table><tr><th>運営代行手数料（税抜）</th><td class="num ${pc ? 'pending' : (final.commissionExcl !== base.commissionExcl ? 'changed' : '')}" style="width:180px">
+      <input data-section="summary" data-ref="" data-field="commissionExcl" value="${yen(commission)}"></td>
+      <td class="note">（受取金 − 清掃料）× ${(final.commission_rate * 100).toFixed(1)}%。売上を直すと計算し直します。ここに金額を入れると手で決めた値になります。</td></tr></table>
+    <div style="height:6px"></div>
+    ${tableHtml('cost', COST_COLS, final.costs, base.costs, (r) => r.key)}
+    <div class="totals">
+      ${totalBox('売上 合計', final.salesTotal, base.salesTotal)}${totalBox('稼働日数', final.nights, base.nights)}
+      ${totalBox('運営代行手数料', final.commissionExcl, base.commissionExcl)}${totalBox('小計（税抜）', final.costSubtotalExcl, base.costSubtotalExcl)}
+      ${totalBox('10％ 対象', final.costTaxable, base.costTaxable)}${totalBox('0％ 対象', final.costNontaxable, base.costNontaxable)}
+      ${totalBox('消費税額計', final.costTax, base.costTax)}${totalBox('経費 合計（税込）', final.costTotal, base.costTotal)}
+      ${totalBox('収益', final.profit, base.profit)}
+    </div>
+    <h3>手直しの履歴</h3>${histHtml(edits, results, rowLabel)}`;
+}
+
+function renderInvoice() {
+  const { base, final, edits, results, names } = S.doc;
+  const rowLabel = (e) => {
+    const r = [...final.lines, ...base.lines].find((x) => x.ref === e.target);
+    return r ? r.label + (names[r.claude_id] ? '（' + names[r.claude_id] + '）' : '') : (e.values.label || e.target || '');
+  };
+  $('#detail').innerHTML = `
+    <h2>${esc(final.bill_to)}</h2>
+    <div class="meta">オーナー番号 ${esc(final.owner_no || '')}　施設: ${final.facilities.map((id) => esc(names[id] || id)).join('、')}</div>
+    <p class="note">③ は手直し後の ② から作り直し、その上にここでの手直しを重ねます。② を直したら、こちらに古い手直しが残っていないか確かめてください。金額・税率を変えると消費税は計算し直します（消費税の欄を直したときだけ手で決めた値）。</p>
+    <h3>明細</h3>${tableHtml('line', LINE_COLS, final.lines, base.lines, (r) => r.ref)}
+    <div class="totals">
+      ${totalBox('小計（税抜）', final.subtotal, base.subtotal)}${totalBox('10％ 対象', final.taxable, base.taxable)}
+      ${totalBox('0％ 対象', final.nontaxable, base.nontaxable)}${totalBox('消費税額計', final.tax, base.tax)}
+      ${totalBox('請求額（税込）', final.total, base.total)}
+    </div>
+    <h3>手直しの履歴</h3>${histHtml(edits, results, rowLabel)}`;
+}
+
+// ── 変更の受け付け ──
+function rowsOf(section) {
+  const d = S.doc.final;
+  return section === 'sales' ? d.sales : section === 'cost' ? d.costs : d.lines;
+}
+const refOfRow = (section, r) => (section === 'cost' ? r.key : r.ref);
+$('#detail').addEventListener('change', (ev) => {
+  const el = ev.target; if (!el.dataset || !el.dataset.field) return;
+  const { section, ref, field } = el.dataset;
+  const v = parseVal(field, el.value);
+  if (Number.isNaN(v)) { toast('数字として読めません: ' + el.value); el.focus(); return; }
+  let orig;
+  if (section === 'summary') orig = S.doc.final.commissionExcl;
+  else orig = rowsOf(section).find((r) => refOfRow(section, r) === ref)[field];
+  const pk = section + '|' + ref;
+  const p = S.pending.get(pk) || { section, ref, values: {}, base: {} };
+  if (same(v, orig)) { delete p.values[field]; delete p.base[field]; } else { p.values[field] = v; p.base[field] = orig; }
+  if (Object.keys(p.values).length) S.pending.set(pk, p); else S.pending.delete(pk);
+  updateSavebar();
+  const td = el.closest('td'); td.classList.toggle('pending', field in p.values);
+  if (NUM.has(field)) el.value = yen(v);
+});
+function updateSavebar() {
+  const n = [...S.pending.values()].reduce((t, p) => t + Object.keys(p.values).length, 0);
+  $('#savebar').classList.toggle('show', n > 0);
+  $('#pendingCount').textContent = `保存していない変更 ${n} 項目`;
+}
+$('#discard').onclick = () => { S.pending.clear(); updateSavebar(); S.sel.kind === 'st' ? renderStatement() : renderInvoice(); };
+$('#save').onclick = async () => {
+  const reason = $('#reason').value.trim() || null;
+  const st = [], inv = [];
+  for (const p of S.pending.values()) {
+    if (S.sel.kind === 'st') {
+      st.push(p.section === 'summary'
+        ? { claude_id: S.doc.final.claude_id, section: 'summary', op: 'update', target: null, after: null, values: p.values, base: p.base, reason }
+        : { claude_id: S.doc.final.claude_id, section: p.section, op: 'update', target: p.ref, after: null, values: p.values, base: p.base, reason });
+    } else {
+      inv.push({ bill_to: S.doc.final.bill_to, op: 'update', target: p.ref, after: null, values: p.values, base: p.base, reason });
+    }
+  }
+  await commit(st, inv, '保存しました');
+};
+async function commit(st, inv, msg) {
+  $('#save').disabled = true;
+  try {
+    await api('/api/edits', { month: S.month, statement_edits: st, owner_invoice_edits: inv });
+    S.pending.clear(); updateSavebar(); $('#reason').value = '';
+    S.data = await api('/api/month?m=' + S.month); renderList();
+    const { kind, key } = S.sel; S.sel = null; await openDoc(kind, key);
+    toast(msg);
+  } catch (e) { toast('保存できませんでした: ' + e.message, 6000); }
+  finally { $('#save').disabled = false; }
+}
+
+// ── 行の追加・削除・並べ替え、取り消し（すぐ保存） ──
+const BLANK = {
+  sales: { channel: '', checkin: null, checkout: null, guest: '', guestCount: null, roomFare: 0, cleaningFee: 0, received: 0, cancelled: false, nights: 0, kind: 'booking', note: '' },
+  cost: { label: '', unitPrice: 0, qty: 1, amountExcl: 0, rate: 0.1, note: '' },
+  line: { claude_id: '', label: '', amount: 0, rate: 0.1, tax: 0, note: '' },
+};
+const FIELDS = { sales: Object.keys(BLANK.sales), cost: Object.keys(BLANK.cost), line: Object.keys(BLANK.line) };
+const pick = (o, fs) => Object.fromEntries(fs.filter((f) => f in o).map((f) => [f, o[f]]));
+$('#detail').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button[data-act]'); if (!b) return;
+  const { act, section, ref, id } = b.dataset;
+  if (act === 'revoke') {
+    const why = prompt('この手直しを取り消します。理由（任意）'); if (why === null) return;
+    try { await api('/api/revoke', { month: S.month, ids: [id], reason: why || null });
+      S.data = await api('/api/month?m=' + S.month); renderList(); const { kind, key } = S.sel; S.sel = null; await openDoc(kind, key); toast('取り消しました'); }
+    catch (e) { toast('取り消せませんでした: ' + e.message, 6000); }
+    return;
+  }
+  if (S.pending.size && !confirm('保存していない変更があります。先に捨てて続けますか？')) return;
+  S.pending.clear(); updateSavebar();
+  const rows = rowsOf(section); const i = rows.findIndex((r) => refOfRow(section, r) === ref);
+  const reason = $('#reason').value.trim() || null;
+  let edit;
+  if (act === 'add') {
+    const values = { ...BLANK[section] };
+    if (section === 'line' && i >= 0) values.claude_id = rows[i].claude_id;
+    edit = { op: 'add', target: null, after: ref || null, values, base: null };
+  } else if (act === 'del') {
+    if (!confirm('この行を消しますか？（履歴から取り消せます）')) return;
+    edit = { op: 'delete', target: ref, after: null, values: {}, base: pick(rows[i], FIELDS[section]) };
+  } else if (act === 'up' || act === 'down') {
+    const j = act === 'up' ? i - 1 : i + 1;
+    if (j < 0 || j >= rows.length) return;
+    // 上へ: 2 つ上の行の後ろへ。下へ: 1 つ下の行の後ろへ
+    const after = act === 'up' ? (i - 2 >= 0 ? refOfRow(section, rows[i - 2]) : null) : refOfRow(section, rows[j]);
+    edit = { op: 'update', move: true, target: ref, after, values: {}, base: {} };
+  }
+  if (!edit) return;
+  edit.reason = reason;
+  if (S.sel.kind === 'st') await commit([{ claude_id: S.doc.final.claude_id, section, ...edit }], [], '保存しました');
+  else await commit([], [{ bill_to: S.doc.final.bill_to, ...edit }], '保存しました');
+});
+
+// ── 画面の切り替え ──
+$('#list').addEventListener('click', (ev) => { const it = ev.target.closest('.item'); if (it) openDoc(it.dataset.kind, it.dataset.key); });
+document.querySelectorAll('#side .tabs button').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('#side .tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  S.tab = b.dataset.tab; renderList();
+});
+$('#q').oninput = renderList; $('#onlyFlag').onchange = renderList;
+$('#load').onclick = () => openMonth(false);
+$('#reload').onclick = () => confirm('Supabase の最新の請求書明細・売上で作り直します。手直しはそのまま重ねます。') && openMonth(true);
+window.addEventListener('beforeunload', (e) => { if (S.pending.size) { e.preventDefault(); e.returnValue = ''; } });
+$('#month').value = localStorage.getItem('editor.month') || new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 7);
+// デバッグ用にコンソールから触れるようにしておく
+Object.assign(window, { S, openDoc, renderList, openMonth });
+if (REMOTE) {
+  $('#logout').style.display = '';
+  const { data } = await sb.auth.getSession();
+  if (data.session) openMonth(false); else showLogin();
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') { $('#login').classList.remove('show'); openMonth(false); } });
+} else {
+  openMonth(false);
+}
+</script>
+</body>
+</html>
