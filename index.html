@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>明細書の手直し（試用版）</title>
+<title>運営明細・請求書管理システム</title>
 <style>
   :root { --line: #d9dde3; --muted: #6b7280; --edit: #fff4cc; --add: #e3f4e6; --warn: #b45309; --bad: #b91c1c; --accent: #1d4ed8; }
   * { box-sizing: border-box; }
@@ -67,7 +67,7 @@
 </head>
 <body>
 <header>
-  <h1>明細書の手直し <span class="note">試用版（Supabase）</span></h1>
+  <h1>運営明細・請求書管理システム <span class="note">試用版</span></h1>
   <label>対象月 <input type="month" id="month"></label>
   <button id="load">開く</button>
   <button id="reload" title="Supabase の最新データ（請求書明細・売上）で作り直す">最新データで作り直す</button>
@@ -94,7 +94,7 @@
 <div id="toast"></div>
 <div id="login">
   <form id="loginForm" onsubmit="return false">
-    <b>明細書の手直し — ログイン</b>
+    <b>運営明細・請求書管理システム — ログイン</b>
     <input type="email" id="loginEmail" placeholder="メールアドレス" autocomplete="username" required>
     <input type="password" id="loginPassword" placeholder="パスワード" autocomplete="current-password">
     <button class="primary" id="passwordLogin">ログイン</button>
