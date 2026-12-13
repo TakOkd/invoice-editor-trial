@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>料金表 — 運営明細・請求書管理システム</title>
+<style>
+  :root { --line: #d9dde3; --muted: #6b7280; --edit: #fff4cc; --warn: #b45309; --bad: #b91c1c; --accent: #1d4ed8; --busy: #fde7f3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.5 -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif; color: #111827; background: #f6f7f9; }
+  header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 3; }
+  header h1 { font-size: 15px; margin: 0 12px 0 0; }
+  header .who { margin-left: auto; color: var(--muted); }
+  header a { color: var(--accent); }
+  button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  input, select, textarea { font: inherit; }
+  .note { color: var(--muted); font-size: 12px; }
+  .wrap { padding: 12px 16px 90px; }
+  .filter { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+  .filter input[type=search] { width: 280px; padding: 4px 6px; }
+  #listBox { max-height: 38vh; overflow: auto; border: 1px solid var(--line); background: #fff; }
+  table { border-collapse: collapse; background: #fff; width: 100%; }
+  th, td { border-bottom: 1px solid #eef0f3; padding: 3px 6px; vertical-align: middle; }
+  th { background: #f3f4f6; font-weight: 600; font-size: 12px; white-space: nowrap; position: sticky; top: 0; z-index: 1; text-align: left; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  #list tr { cursor: pointer; }
+  #list tr:hover td { background: #f3f6fb; }
+  #list tr.on td { background: #e8efff; }
+  #list tr.ended td { color: var(--muted); }
+  .badge { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; background: #eef0f3; color: #374151; margin-right: 2px; }
+  .badge.on { background: #dcfce7; color: #166534; }
+  .badge.warn { background: #fde7c7; color: var(--warn); }
+  .badge.busy { background: var(--busy); color: #9d174d; }
+  #detail { margin-top: 14px; }
+  #detail h2 { font-size: 16px; margin: 0 0 2px; }
+  .meta { color: var(--muted); margin-bottom: 10px; }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-bottom: 12px; }
+  .panel h3 { font-size: 13px; margin: 0 0 8px; }
+  .form { display: grid; grid-template-columns: 140px 160px 1fr; gap: 6px 10px; align-items: center; }
+  .form label { color: var(--muted); font-size: 12px; text-align: right; }
+  .form input[type=text], .form input[type=number] { width: 100%; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; text-align: right; }
+  .form textarea { grid-column: 2 / 4; width: 100%; min-height: 40px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; }
+  .dirty { background: #ffe08a !important; }
+  .busygrid { display: grid; grid-template-columns: repeat(12, minmax(70px, 1fr)); gap: 4px; }
+  .busygrid div { text-align: center; font-size: 12px; color: var(--muted); }
+  .busygrid input { width: 100%; padding: 3px 4px; border: 1px solid var(--line); border-radius: 4px; text-align: right; }
+  .busygrid input.has { background: var(--busy); }
+  .cols { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(420px, 1.3fr); gap: 12px; align-items: start; }
+  @media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } }
+  table.months td, table.months th { border: 1px solid var(--line); }
+  table.months tr.busy td { background: var(--busy); }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; font-size: 11px; }
+  .cal .h { text-align: center; color: var(--muted); }
+  .cal .c { border: 1px solid #eef0f3; border-radius: 3px; padding: 1px 3px; min-height: 34px; }
+  .cal .c b { display: block; text-align: right; font-size: 12px; }
+  .cal .c.up { background: #fff7ed; }
+  .cal .c.busy { background: var(--busy); }
+  .cal .c.dn b { color: #1e40af; }
+  .calnav { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .hist td { font-size: 12px; border: 1px solid #eef0f3; }
+  .savebar { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--line); padding: 8px 20px; display: none; gap: 8px; align-items: center; z-index: 4; }
+  .savebar.show { display: flex; }
+  .empty { color: var(--muted); padding: 30px; text-align: center; }
+  #login { position: fixed; inset: 0; background: rgba(246,247,249,.96); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #login.show { display: flex; }
+  #login form { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 24px 28px; width: 380px; display: grid; gap: 10px; }
+  #login input { padding: 6px 8px; }
+  #toast { position: fixed; right: 16px; top: 60px; background: #111827; color: #fff; padding: 8px 12px; border-radius: 6px; display: none; z-index: 5; max-width: 420px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>料金表 <span class="note">試用版</span></h1>
+  <a href="../">← 運営明細・請求書</a>
+  <button id="csvBtn" title="AirHost に取り込む料金表（CSV）を、今日を起点に作って保存します">料金表（CSV）を出力</button>
+  <span class="who" id="who"></span>
+  <button id="logout" style="display:none">ログアウト</button>
+</header>
+<div class="wrap">
+  <div class="filter">
+    <input type="search" id="q" placeholder="施設名・管理番号・エリアで絞る">
+    <select id="area"><option value="">エリア: すべて</option></select>
+    <label class="note"><input type="checkbox" id="onlyOn"> CSV に出す施設だけ</label>
+    <label class="note"><input type="checkbox" id="showEnded"> 管理終了も出す</label>
+    <span class="note" id="count"></span>
+  </div>
+  <div id="listBox">
+    <table>
+      <thead><tr><th>施設名</th><th>管理番号</th><th>エリア</th><th>区</th><th>部屋</th><th>CSV</th>
+        <th class="num">基本料金</th><th class="num">市場平均</th><th class="num">市場p75</th><th>繁忙月</th><th class="num">料金プラン</th><th>最後に直した人</th></tr></thead>
+      <tbody id="list"></tbody>
+    </table>
+  </div>
+  <section id="detail"><div class="empty">上の一覧から施設を選んでください。</div></section>
+</div>
+<div class="savebar" id="savebar">
+  <span id="pendingCount"></span>
+  <span class="note" id="roNote"></span>
+  <span style="flex:1"></span>
+  <button id="discard">やめる</button>
+  <button class="primary" id="save">保存</button>
+</div>
+<div id="toast"></div>
+<div id="login">
+  <form onsubmit="return false">
+    <b>料金表 — ログイン</b>
+    <input type="email" id="loginEmail" placeholder="メールアドレス" autocomplete="username" required>
+    <input type="password" id="loginPassword" placeholder="パスワード" autocomplete="current-password">
+    <button class="primary" id="passwordLogin">ログイン</button>
+    <span class="note">運営明細・請求書管理システムと同じアカウントです。パスワードが無い人は、メールでログイン用のリンクとコードを受け取れます。</span>
+    <button id="sendLink">メールを送る</button>
+    <input id="loginCode" placeholder="メールに届いた6桁のコード" inputmode="numeric" style="display:none">
+    <button id="verifyCode" style="display:none">コードでログイン</button>
+    <span class="note" id="loginMsg"></span>
+  </form>
+</div>
+
+<script type="module">
+// 請求書の画面（../）と同じ Supabase Auth のセッションを使う（同じ場所に置くので localStorage を共有する）。
+// データは Edge Function rates-editor 経由（market_analysis は Data API に出していない）。
+const SUPABASE_URL = 'https://ehevchnnbschvgraxitn.supabase.co';
+const PUBLISHABLE_KEY = 'sb_publishable_VeKYS5gkeiZ0e1zfwA2zDw_wvxwV4sa';
+const FN = SUPABASE_URL + '/functions/v1/rates-editor';
+const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+const sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const yen = (n) => (n == null || n === '' ? '' : Number(n).toLocaleString('ja-JP'));
+function toast(msg, ms = 3500) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = 'none'), ms); }
+
+async function call(path, body, raw = false) {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { showLogin(); throw new Error('ログインしてください'); }
+  const headers = { Authorization: 'Bearer ' + data.session.access_token, apikey: PUBLISHABLE_KEY };
+  if (body) headers['Content-Type'] = 'application/json';
+  const r = await fetch(FN + path, body ? { method: 'POST', headers, body: JSON.stringify(body) } : { headers });
+  if (raw && r.ok) return r;
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLogin(j.error); throw new Error(j.error || 'ログインしてください'); }
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+
+// ── ログイン ──
+function showLogin(msg) { $('#login').classList.add('show'); if (msg) $('#loginMsg').textContent = msg; }
+$('#passwordLogin').onclick = async () => {
+  const email = $('#loginEmail').value.trim().toLowerCase(); const password = $('#loginPassword').value;
+  if (!email || !password) { $('#loginMsg').textContent = 'メールアドレスとパスワードを入れてください。'; return; }
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  $('#loginPassword').value = '';
+  if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
+  $('#login').classList.remove('show'); start();
+};
+$('#loginPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#passwordLogin').click(); });
+$('#sendLink').onclick = async () => {
+  const email = $('#loginEmail').value.trim().toLowerCase(); if (!email) return;
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+  if (error) { $('#loginMsg').textContent = '送れませんでした: ' + error.message; return; }
+  $('#loginMsg').textContent = 'メールを送りました。リンクを押すか、届いたコードを入れてください。';
+  $('#loginCode').style.display = ''; $('#verifyCode').style.display = '';
+};
+$('#verifyCode').onclick = async () => {
+  const { error } = await sb.auth.verifyOtp({ email: $('#loginEmail').value.trim().toLowerCase(), token: $('#loginCode').value.trim(), type: 'email' });
+  if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
+  $('#login').classList.remove('show'); start();
+};
+$('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+// ── 状態 ──
+const S = { me: null, list: [], defaults: {}, sel: null, form: null, preview: null, calMonth: 0, previewTimer: null };
+const FIELDS = ['csv_on', 'base_price', 'holiday_pct', 'lt_down_180', 'lt_down_90', 'lt_down_30', 'memo'];
+const LABEL = { csv_on: 'CSV に出す', base_price: '基本料金', holiday_pct: '休前日%', lt_down_180: '180日前の値下げ%', lt_down_90: '90日前の値下げ%', lt_down_30: '30日前の値下げ%', memo: 'メモ' };
+const COL_JA = { ...LABEL };
+
+async function start() {
+  try {
+    S.me = await call('/api/whoami');
+    $('#who').textContent = S.me.email + (S.me.edit ? '' : '（見るだけ）');
+    $('#logout').style.display = '';
+    $('#csvBtn').disabled = !S.me.edit;
+    await loadList();
+  } catch (e) { toast(e.message); }
+}
+async function loadList(keepSel = true) {
+  const j = await call('/api/list');
+  S.list = j.facilities; S.defaults = j.defaults;
+  const areas = [...new Set(S.list.map((f) => f.area_group).filter(Boolean))];
+  const cur = $('#area').value;
+  $('#area').innerHTML = '<option value="">エリア: すべて</option>' + areas.map((a) => `<option ${a === cur ? 'selected' : ''}>${esc(a)}</option>`).join('');
+  renderList();
+  if (keepSel && S.sel) select(S.sel.id, true);
+}
+function busyText(b) { const ms = Object.keys(b || {}).map(Number).sort((x, y) => x - y); return ms.length ? ms.map((m) => m + '月').join('・') : ''; }
+function renderList() {
+  const q = $('#q').value.trim().toLowerCase(), area = $('#area').value, onlyOn = $('#onlyOn').checked, ended = $('#showEnded').checked;
+  const rows = S.list.filter((f) => (ended || !f.ended) && (!onlyOn || f.csv_on) && (!area || f.area_group === area)
+    && (!q || [f.name, f.claude_id, f.area_group, f.ward].join(' ').toLowerCase().includes(q)));
+  $('#count').textContent = `${rows.length} / ${S.list.length} 施設`;
+  $('#list').innerHTML = rows.map((f) => {
+    const warn = [];
+    if (f.csv_on && !f.base_price) warn.push('<span class="badge warn">基本料金なし</span>');
+    if (!f.has_season) warn.push('<span class="badge warn">季節指数なし</span>');
+    if (f.csv_on && !f.plans) warn.push('<span class="badge warn">料金プランなし</span>');
+    return `<tr data-id="${f.id}" class="${S.sel?.id === f.id ? 'on' : ''} ${f.ended ? 'ended' : ''}">
+      <td>${esc(f.name)} ${f.ended ? '<span class="badge">管理終了</span>' : ''} ${warn.join('')}</td>
+      <td>${esc(f.claude_id)}</td><td>${esc(f.area_group)}</td><td>${esc(f.ward)}</td><td>${esc(f.br_cat)}</td>
+      <td>${f.csv_on ? '<span class="badge on">出す</span>' : ''}</td>
+      <td class="num">${yen(f.base_price)}</td><td class="num">${yen(f.avg_price)}</td><td class="num">${yen(f.p75_price)}</td>
+      <td>${busyText(f.busy) ? `<span class="badge busy">${busyText(f.busy)}</span>` : ''}</td>
+      <td class="num">${f.plans || ''}</td>
+      <td class="note">${esc(f.updated_by || '')}</td></tr>`;
+  }).join('') || '<tr><td colspan="12" class="empty">当てはまる施設がありません。</td></tr>';
+}
+['q', 'area', 'onlyOn', 'showEnded'].forEach((id) => $('#' + id).addEventListener('input', renderList));
+$('#list').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+  if (isDirty() && !confirm('保存していない変更があります。捨てて別の施設を開きますか？')) return;
+  select(Number(tr.dataset.id));
+});
+
+// ── 編集 ──
+function select(id, keepCal = false) {
+  const f = S.list.find((x) => x.id === id); if (!f) return;
+  S.sel = f;
+  S.form = { ...Object.fromEntries(FIELDS.map((k) => [k, f[k]])), busy: { ...(f.busy || {}) } };
+  if (!keepCal) S.calMonth = 0;
+  renderList(); renderDetail(); refreshPreview(); loadHistory();
+}
+function changes() {
+  const f = S.sel, out = { patch: {}, busy: null, n: 0 };
+  if (!f) return out;
+  for (const k of FIELDS) {
+    const a = f[k] ?? (k === 'memo' ? '' : k === 'csv_on' ? false : null), b = S.form[k] ?? (k === 'memo' ? '' : k === 'csv_on' ? false : null);
+    if (String(a) !== String(b)) { out.patch[k] = b; out.n++; }
+  }
+  for (let m = 1; m <= 12; m++) if (String(f.busy?.[m] ?? '') !== String(S.form.busy[m] ?? '')) { out.busy = S.form.busy; out.n++; }
+  return out;
+}
+const isDirty = () => changes().n > 0;
+function num(v) { const s = String(v ?? '').replace(/[,¥\s%]/g, ''); return s === '' ? null : Number(s); }
+function renderDetail() {
+  const f = S.sel, d = S.defaults, ro = !S.me?.edit ? 'disabled' : '';
+  const ph = (k) => `既定 ${d[k]}%`;
+  $('#detail').innerHTML = `
+    <h2>${esc(f.name)}</h2>
+    <div class="meta">${esc(f.claude_id)} ・ ${esc(f.area_group)} ・ ${esc(f.ward)} ・ ${esc(f.br_cat)} ・ 料金プラン ${f.plans} 件
+      ${f.ref_month ? ` ・ 市場の目安（${esc(f.ref_month)}）平均 ${yen(f.avg_price)} 円 / p75 ${yen(f.p75_price)} 円` : ''}</div>
+    <div class="cols">
+      <div>
+        <div class="panel"><h3>値段の設定</h3>
+          <div class="form">
+            <label>CSV に出す</label><div><input type="checkbox" data-k="csv_on" ${S.form.csv_on ? 'checked' : ''} ${ro}></div><span class="note">チェックした施設だけ料金表（CSV）に入ります。</span>
+            <label>基本料金（円）</label><input type="text" inputmode="numeric" data-k="base_price" value="${esc(yen(S.form.base_price))}" ${ro}><span class="note">季節指数・休前日・値下げを掛ける前の値段。</span>
+            <label>休前日%</label><input type="text" inputmode="decimal" data-k="holiday_pct" value="${esc(S.form.holiday_pct ?? '')}" placeholder="${ph('holiday_pct')}" ${ro}><span class="note">金・土と祝前日に上乗せ。特別料金日と重なれば大きい方。空欄は既定。</span>
+            <label>180〜91日前 値下げ%</label><input type="text" inputmode="decimal" data-k="lt_down_180" value="${esc(S.form.lt_down_180 ?? '')}" placeholder="${ph('lt_down_180')}" ${ro}><span class="note" rowspan="3">CSV を出した日から数えます。0 は下げない、空欄は既定。</span>
+            <label>90〜31日前 値下げ%</label><input type="text" inputmode="decimal" data-k="lt_down_90" value="${esc(S.form.lt_down_90 ?? '')}" placeholder="${ph('lt_down_90')}" ${ro}><span></span>
+            <label>30日前〜当日 値下げ%</label><input type="text" inputmode="decimal" data-k="lt_down_30" value="${esc(S.form.lt_down_30 ?? '')}" placeholder="${ph('lt_down_30')}" ${ro}><span></span>
+            <label>メモ</label><textarea data-k="memo" ${ro}>${esc(S.form.memo || '')}</textarea>
+          </div>
+        </div>
+        <div class="panel"><h3>繁忙月（平日の値段を手で入れる月）</h3>
+          <div class="busygrid">${Array.from({ length: 12 }, (_, i) => `<div>${i + 1}月</div>`).join('')}
+            ${Array.from({ length: 12 }, (_, i) => { const v = S.form.busy[i + 1]; return `<input type="text" inputmode="numeric" data-busy="${i + 1}" value="${esc(yen(v))}" class="${v ? 'has' : ''}" ${ro}>`; }).join('')}</div>
+          <p class="note">金額を入れた月は、その金額を平日の値段にします。休前日・特別料金日の上乗せはかかり、値下げはしません。空欄に戻すと普段の計算に戻ります。毎年同じ月に効きます。</p>
+        </div>
+        <div class="panel"><h3>変更履歴</h3><div id="hist" class="note">読み込み中…</div></div>
+      </div>
+      <div class="panel"><h3>この設定での値段 <span class="note" id="pvNote"></span></h3><div id="preview" class="note">計算中…</div></div>
+    </div>`;
+  $('#detail').querySelectorAll('[data-k]').forEach((el) => el.addEventListener('input', () => {
+    const k = el.dataset.k;
+    S.form[k] = k === 'csv_on' ? el.checked : k === 'memo' ? el.value : num(el.value);
+    el.classList.toggle('dirty', String(S.sel[k] ?? (k === 'memo' ? '' : k === 'csv_on' ? false : '')) !== String(S.form[k] ?? (k === 'memo' ? '' : k === 'csv_on' ? false : '')));
+    onChange(k !== 'memo' && k !== 'csv_on');
+  }));
+  $('#detail').querySelectorAll('[data-busy]').forEach((el) => el.addEventListener('input', () => {
+    const m = el.dataset.busy, v = num(el.value);
+    if (v == null) delete S.form.busy[m]; else S.form.busy[m] = v;
+    el.classList.toggle('has', v != null);
+    el.classList.toggle('dirty', String(S.sel.busy?.[m] ?? '') !== String(v ?? ''));
+    onChange(true);
+  }));
+  updateSavebar();
+}
+function onChange(reprice) {
+  updateSavebar();
+  if (reprice) { clearTimeout(S.previewTimer); S.previewTimer = setTimeout(refreshPreview, 400); }
+}
+function updateSavebar() {
+  const c = changes();
+  $('#savebar').classList.toggle('show', c.n > 0);
+  $('#pendingCount').textContent = c.n ? `保存していない変更 ${c.n} 件` : '';
+  $('#save').disabled = !S.me?.edit;
+  $('#roNote').textContent = S.me?.edit ? '' : '直す権限（rates_edit）が無いので保存できません';
+}
+$('#discard').onclick = () => select(S.sel.id, true);
+$('#save').onclick = async () => {
+  const c = changes(); if (!c.n) return;
+  $('#save').disabled = true;
+  try {
+    const r = await call('/api/save', { id: S.sel.id, patch: c.patch, busy: c.busy ?? undefined });
+    toast(`保存しました（${r.changed} 件）`);
+    await loadList(true);
+  } catch (e) { toast('保存できませんでした: ' + e.message, 6000); }
+  $('#save').disabled = false;
+};
+window.addEventListener('beforeunload', (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+
+// ── 値段のお試し ──
+async function refreshPreview() {
+  const f = S.sel; if (!f) return;
+  const c = changes();
+  const override = { base_price: S.form.base_price, holiday_pct: S.form.holiday_pct, lt_down_180: S.form.lt_down_180, lt_down_90: S.form.lt_down_90, lt_down_30: S.form.lt_down_30, busy: S.form.busy };
+  try {
+    const p = await call('/api/preview', { id: f.id, override });
+    if (S.sel !== f) return;
+    S.preview = p;
+    $('#pvNote').textContent = c.n ? '（保存前の値で計算）' : '（保存済みの値）';
+    renderPreview();
+  } catch (e) { $('#preview').textContent = '計算できませんでした: ' + e.message; }
+}
+function renderPreview() {
+  const days = S.preview?.days || [];
+  if (!days.length) {
+    $('#preview').innerHTML = !S.form.base_price ? '基本料金を入れると値段が出ます。' : !S.sel.has_season ? `区（${esc(S.sel.ward || '空欄')}）の季節指数が無いので計算できません。` : '値段がありません。';
+    return;
+  }
+  const byM = new Map();
+  for (const x of days) { const k = x.d.slice(0, 7); if (!byM.has(k)) byM.set(k, []); byM.get(k).push(x); }
+  const months = [...byM.keys()];
+  S.calMonth = Math.min(S.calMonth, months.length - 1);
+  const rows = months.map((k) => {
+    const xs = byM.get(k), ps = xs.map((x) => x.p), busy = xs.some((x) => x.b);
+    const wk = xs.filter((x) => !x.up).map((x) => x.p), ev = xs.filter((x) => x.up).map((x) => x.p);
+    const avg = (a) => (a.length ? Math.round(a.reduce((s, v) => s + v, 0) / a.length) : null);
+    return `<tr class="${busy ? 'busy' : ''}"><td><a href="#" data-cal="${months.indexOf(k)}">${k}</a>${busy ? ' <span class="badge busy">繁忙月</span>' : ''}</td>
+      <td class="num">${yen(Math.min(...ps))}</td><td class="num">${yen(avg(wk))}</td><td class="num">${yen(avg(ev))}</td><td class="num">${yen(Math.max(...ps))}</td></tr>`;
+  }).join('');
+  const k = months[S.calMonth], xs = byM.get(k);
+  const first = new Date(k + '-01T00:00:00'), pad = (first.getDay() + 6) % 7;
+  const cells = [];
+  const daysIn = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const byD = new Map(xs.map((x) => [x.d, x]));
+  for (let i = 0; i < pad; i++) cells.push('<div></div>');
+  for (let d = 1; d <= daysIn; d++) {
+    const key = k + '-' + String(d).padStart(2, '0'), x = byD.get(key);
+    cells.push(x ? `<div class="c ${x.b ? 'busy' : x.up ? 'up' : ''} ${x.dn ? 'dn' : ''}" title="${x.up ? '上乗せ ' + x.up + '% ' : ''}${x.dn ? '値下げ ' + x.dn + '%' : ''}">${d}<b>${yen(x.p)}</b></div>` : `<div class="c note">${d}</div>`);
+  }
+  $('#preview').innerHTML = `
+    <table class="months"><thead><tr><th>月</th><th class="num">最安</th><th class="num">平日の平均</th><th class="num">休前日・特別日の平均</th><th class="num">最高</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="note">今日（${esc(S.preview.today)}）に CSV を出したときの値段です。青い数字は値下げがかかった日、橙は休前日・特別料金日、桃色は繁忙月。</p>
+    <div class="calnav"><button data-step="-1" ${S.calMonth ? '' : 'disabled'}>◀</button><b>${k}</b><button data-step="1" ${S.calMonth < months.length - 1 ? '' : 'disabled'}>▶</button></div>
+    <div class="cal">${['月', '火', '水', '木', '金', '土', '日'].map((w) => `<div class="h">${w}</div>`).join('')}${cells.join('')}</div>`;
+  $('#preview').querySelectorAll('[data-cal]').forEach((a) => a.onclick = (e) => { e.preventDefault(); S.calMonth = Number(a.dataset.cal); renderPreview(); });
+  $('#preview').querySelectorAll('[data-step]').forEach((b) => b.onclick = () => { S.calMonth += Number(b.dataset.step); renderPreview(); });
+}
+
+// ── 変更履歴 ──
+async function loadHistory() {
+  const f = S.sel;
+  try {
+    const h = await call('/api/history?id=' + f.id);
+    if (S.sel !== f) return;
+    $('#hist').innerHTML = h.length ? `<table class="hist"><thead><tr><th>いつ</th><th>だれ</th><th>項目</th><th class="num">前</th><th class="num">後</th></tr></thead><tbody>${
+      h.map((x) => `<tr><td>${esc(new Date(x.at).toLocaleString('ja-JP'))}</td><td>${esc(x.who || '（スプレッドシートから写したとき）')}</td>
+        <td>${esc(x.table_name === 'busy_months' ? '繁忙月 ' + x.row_key + '月' : COL_JA[x.column_name] || x.column_name)}</td>
+        <td class="num">${esc(x.old_value ?? '')}</td><td class="num">${esc(x.new_value ?? '')}</td></tr>`).join('')}</tbody></table>` : 'まだ変更はありません。';
+  } catch (e) { $('#hist').textContent = '読めませんでした: ' + e.message; }
+}
+
+// ── CSV ──
+$('#csvBtn').onclick = async () => {
+  if (!confirm('今日を起点に料金表（CSV）を作ります。値下げ%は今日から数えるので、AirHost には今日のうちに取り込んでください。作りますか？')) return;
+  $('#csvBtn').disabled = true;
+  try {
+    const r = await call('/api/csv', null, true);
+    const cd = r.headers.get('Content-Disposition') || '';
+    const name = decodeURIComponent((cd.match(/filename\*=UTF-8''([^;]+)/) || [])[1] || '料金表.csv');
+    const blob = await r.blob();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('作りました: ' + name, 6000);
+  } catch (e) { toast('作れませんでした: ' + e.message, 6000); }
+  $('#csvBtn').disabled = !S.me?.edit;
+};
+
+const { data } = await sb.auth.getSession();
+if (data.session) start(); else showLogin();
+</script>
+</body>
+</html>
