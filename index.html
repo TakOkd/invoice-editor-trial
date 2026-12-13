@@ -15,10 +15,24 @@
   button:disabled { opacity: .5; cursor: default; }
   button.small { padding: 1px 6px; font-size: 12px; }
   input, select { font: inherit; }
-  main { display: grid; grid-template-columns: 330px 1fr; height: calc(100vh - 49px); }
+  main { display: grid; grid-template-columns: 360px 1fr; height: calc(100vh - 49px); }
   #side { border-right: 1px solid var(--line); background: #fff; display: flex; flex-direction: column; min-height: 0; }
   #side .tabs { display: flex; border-bottom: 1px solid var(--line); }
-  #side .tabs button { flex: 1; border: 0; border-radius: 0; padding: 8px; }
+  #side .tabs button { flex: 1; border: 0; border-radius: 0; padding: 8px 2px; font-size: 12px; white-space: nowrap; }
+  #side .tabs.sub button { background: #f8f9fb; }
+  .banner { background: #fff7ed; border: 1px solid #fed7aa; color: #7c2d12; border-radius: 6px; padding: 6px 10px; margin: 8px 0; font-size: 12px; }
+  .form { display: grid; grid-template-columns: 150px minmax(0, 1fr) 150px minmax(0, 1fr); gap: 4px 10px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
+  .form label { color: var(--muted); font-size: 12px; text-align: right; }
+  .form input { width: 100%; box-sizing: border-box; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; }
+  .form input.dirty, td input.dirty, td select.dirty { background: #ffe08a; }
+  @media (max-width: 1200px) { .form { grid-template-columns: 130px minmax(0, 1fr); } }
+  .scrollx { overflow-x: auto; }
+  .scrollx td input { width: auto; }
+  .chip { display: inline-block; background: #eef0f3; border-radius: 9px; padding: 0 8px; margin: 2px; font-size: 12px; }
+  tr.removed td { color: var(--muted); background: #f3f4f6; }
+  table.rep th { position: sticky; top: 0; z-index: 1; }
+  table.rep tr.on td { background: #e8efff; }
+  table.rep tr.sum td { font-weight: 600; background: #f3f4f6; }
   #side .tabs button.on { box-shadow: inset 0 -2px var(--accent); font-weight: 600; }
   #side .filter { padding: 8px; display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
   #side .filter input[type=search] { flex: 1; padding: 4px 6px; }
@@ -50,7 +64,7 @@
   .totals div { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
   .totals b { display: block; font-size: 15px; }
   .totals .was { color: var(--muted); font-size: 11px; }
-  .savebar { position: fixed; bottom: 0; left: 330px; right: 0; background: #fff; border-top: 1px solid var(--line); padding: 8px 20px; display: none; gap: 8px; align-items: center; }
+  .savebar { position: fixed; bottom: 0; left: 360px; right: 0; background: #fff; border-top: 1px solid var(--line); padding: 8px 20px; display: none; gap: 8px; align-items: center; }
   .savebar.show { display: flex; }
   .savebar input { flex: 1; padding: 4px 6px; }
   .hist td { font-size: 12px; }
@@ -80,7 +94,8 @@
 </header>
 <main>
   <section id="side">
-    <div class="tabs"><button data-tab="line">① 請求書一覧</button><button data-tab="st" class="on">② 運営明細書</button><button data-tab="inv">③ オーナー請求書</button></div>
+    <div class="tabs"><button data-tab="line">① 請求書一覧</button><button data-tab="st" class="on">② 運営明細書</button><button data-tab="inv">③ オーナー請求書</button><button data-tab="rep">④ 算出表</button></div>
+    <div class="tabs sub"><button data-tab="fac">施設マスター</button><button data-tab="sale">売上マスター</button><button data-tab="imp">請求書の取込</button></div>
     <div class="filter">
       <input type="search" id="q" placeholder="施設名・管理番号・請求先・業者・品目で絞る">
       <label class="note"><input type="checkbox" id="onlyFlag"> 要確認だけ</label>
@@ -180,7 +195,7 @@ $('#verifyCode').onclick = async () => {
 };
 $('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 
-const S = { month: null, data: null, lines: null, tab: 'st', sel: null, doc: null, pending: new Map() };
+const S = { month: null, data: null, lines: null, report: null, fac: null, sales: null, imports: null, imp: null, dirty: new Map(), tab: 'st', sel: null, doc: null, pending: new Map() };
 // pending: key `${section}|${ref}` → { section, ref, values: {field: newValue}, base: {field: oldValue} }
 
 const SALES_COLS = [['channel', '予約サイト', 't'], ['checkin', 'チェックイン', 'd'], ['checkout', 'チェックアウト', 'd'], ['guest', '予約者', 't'],
@@ -199,9 +214,11 @@ async function openMonth(reload) {
   $('#list').innerHTML = '<div class="empty">読み込み中…</div>';
   try {
     S.data = await api('/api/month?m=' + m + (reload ? '&reload=1' : ''));
-    S.month = m; S.lines = null; $('#who').textContent = '編集者: ' + S.data.editor + '　読込 ' + new Date(S.data.loadedAt).toLocaleTimeString('ja-JP');
+    S.month = m; S.lines = null; S.report = null; S.sales = null; $('#who').textContent = '編集者: ' + S.data.editor + '　読込 ' + new Date(S.data.loadedAt).toLocaleTimeString('ja-JP');
     localStorage.setItem('editor.month', m);
     if (S.tab === 'line') await loadLines();
+    if (S.tab === 'rep') await loadReport();
+    await loadTab();
     renderList();
     if (S.sel) openDoc(S.sel.kind, S.sel.key);
   } catch (e) { $('#list').innerHTML = '<div class="empty">読み込めませんでした: ' + esc(e.message) + '</div>'; }
@@ -225,6 +242,43 @@ function renderList() {
       const flags = ls.filter(lineFlag).length;
       html += `<div class="item${on}" data-kind="line" data-key="${esc(g.key)}"><div>${esc(g.name)} ${flags ? `<span class="badge warn">要確認 ${flags}</span>` : ''}</div>
         <div class="sub"><span>${ls.length} 行</span><span>${yen(ls.reduce((t, l) => t + (Number(l.amount) || 0), 0))} 円</span></div></div>`;
+    }
+  } else if (S.tab === 'rep') {
+    if (!S.report) { $('#list').innerHTML = '<div class="empty">読み込み中…</div>'; return; }
+    const on0 = S.sel && S.sel.kind === 'rep' && !S.sel.key ? ' on' : '';
+    html += `<div class="item${on0}" data-kind="rep" data-key=""><div><b>算出表（全施設）</b></div><div class="sub"><span>${S.report.rows.length} 施設</span><span>請求額 ${yen(S.report.rows.reduce((t, r) => t + (Number(r['請求額']) || 0), 0))} 円</span></div></div>`;
+    for (const r of S.report.rows) {
+      if (!hit([r['呼称'], r['物件№'], r.claude_id].join(' '))) continue;
+      const on = S.sel && S.sel.kind === 'rep' && S.sel.key === String(r['物件№']) ? ' on' : '';
+      html += `<div class="item${on}" data-kind="rep" data-key="${esc(r['物件№'])}"><div>${esc(r['呼称'])}</div>
+        <div class="sub"><span>${esc(r['物件№'])}</span><span>請求額 ${yen(r['請求額'])}</span></div></div>`;
+    }
+  } else if (S.tab === 'fac') {
+    if (!S.fac) { $('#list').innerHTML = '<div class="empty">読み込み中…</div>'; return; }
+    html += `<div class="item${S.sel && S.sel.kind === 'fac' && S.sel.key === '' ? ' on' : ''}" data-kind="fac" data-key=""><b>＋ 新しい施設を足す</b></div>`;
+    for (const f of S.fac) {
+      if (!hit([f.name, f.claude_id, f.facility_no, f.bill_to, f.address, ...f.aliases.map((a) => a.alias)].join(' '))) continue;
+      const on = S.sel && S.sel.kind === 'fac' && S.sel.key === f.claude_id ? ' on' : '';
+      html += `<div class="item${on}" data-kind="fac" data-key="${esc(f.claude_id)}"><div>${esc(f.name)} ${f.last_change ? '<span class="badge edit">画面で変更</span>' : ''}</div>
+        <div class="sub"><span>${esc(f.claude_id)}</span><span>${esc(f.facility_no || '')}</span><span>${esc(f.bill_to || '請求先なし')}</span></div></div>`;
+    }
+  } else if (S.tab === 'sale') {
+    if (!S.sales) { $('#list').innerHTML = '<div class="empty">読み込み中…</div>'; return; }
+    for (const g of saleGroups()) {
+      if (!hit([g.name, g.key].join(' ')) && !g.rows.some((r) => hit([r.guest_name, r.channel_reservation_id, r.property_name].join(' ')))) continue;
+      const live = g.rows.filter((r) => !r.removed_reason);
+      const on = S.sel && S.sel.kind === 'sale' && S.sel.key === g.key ? ' on' : '';
+      html += `<div class="item${on}" data-kind="sale" data-key="${esc(g.key)}"><div>${esc(g.name)} ${g.rows.some((r) => r.site || r.last_change) ? '<span class="badge edit">画面で変更</span>' : ''}</div>
+        <div class="sub"><span>${live.length} 件${g.rows.length > live.length ? `（外した ${g.rows.length - live.length}）` : ''}</span><span>受取 ${yen(live.reduce((t, r) => t + (Number(r.received) || 0), 0))}</span></div></div>`;
+    }
+  } else if (S.tab === 'imp') {
+    if (!S.imports) { $('#list').innerHTML = '<div class="empty">読み込み中…</div>'; return; }
+    html += `<div class="item${S.sel && S.sel.kind === 'imp' && S.sel.key === '' ? ' on' : ''}" data-kind="imp" data-key=""><b>＋ 請求書を取り込む</b></div>`;
+    for (const i of S.imports) {
+      if (!hit([i.file_name, i.issuer, i.invoice_no].join(' '))) continue;
+      const on = S.sel && S.sel.kind === 'imp' && S.sel.key === i.source_tab ? ' on' : '';
+      html += `<div class="item${on}" data-kind="imp" data-key="${esc(i.source_tab)}"><div>${esc(i.issuer || i.file_name || '')} ${i.deleted_at ? '<span class="badge bad">取消済み</span>' : ''}</div>
+        <div class="sub"><span>${esc((i.period_months || []).join(','))}</span><span>${i.line_count} 行</span><span>${yen(i.total)} 円</span><span>${new Date(i.created_at).toLocaleDateString('ja-JP')}</span></div></div>`;
     }
   } else if (S.tab === 'st') {
     for (const s of S.data.statements) {
@@ -287,6 +341,266 @@ function renderLines() {
       <td>${esc(l.facility_name || '')}<br><span class="note">${esc([l.claude_id_src, l.facility_no].filter(Boolean).join('　'))}</span></td>
       ${where(l)}<td class="note">${esc(l.note || '')}</td></tr>`).join('')}</table>`;
 }
+// ── ④ 算出表（見るだけ） ──
+async function loadReport() { if (!S.report) S.report = await api('/api/report?m=' + S.month); }
+function renderReport() {
+  const R = S.report; const cols = R.headers.filter((h) => h !== '(確認用)' && h !== '正式施設名' && R.used.includes(h) || ['物件№', '呼称', '請求額'].includes(h));
+  const num = (h) => !['物件№', '呼称'].includes(h);
+  const sum = Object.fromEntries(cols.filter(num).map((h) => [h, R.rows.reduce((t, r) => t + (Number(r[h]) || 0), 0)]));
+  const hidden = R.headers.filter((h) => !cols.includes(h) && h !== '(確認用)' && h !== '正式施設名');
+  $('#detail').innerHTML = `
+    <h2>④ 算出表 ${esc(S.month)}</h2>
+    <div class="meta">${R.rows.length} 施設　請求額 合計 ${yen(sum['請求額'])} 円</div>
+    <p class="note">手直し後の ② から作った表です（金額は税込）。直すときは ② を直してください。施設名を押すとその ② を開きます。${hidden.length ? '金額の無い費目の列は省いています: ' + esc(hidden.join('、')) : ''}</p>
+    <div style="overflow:auto"><table class="ro rep"><tr>${cols.map((h) => `<th>${esc(h)}</th>`).join('')}</tr>
+    ${R.rows.map((r) => `<tr data-no="${esc(r['物件№'])}" class="${S.sel && S.sel.key === String(r['物件№']) ? 'on' : ''}">${cols.map((h) => h === '呼称'
+      ? `<td>${r.claude_id ? `<a class="jump" data-goto="${esc(r.claude_id)}">${esc(r[h])}</a>` : esc(r[h])}</td>`
+      : `<td class="${num(h) ? 'num' : ''}">${num(h) ? yen(r[h]) : esc(r[h] ?? '')}</td>`).join('')}</tr>`).join('')}
+    <tr class="sum">${cols.map((h, i) => `<td class="${num(h) ? 'num' : ''}">${i === 0 ? '合計' : num(h) ? yen(sum[h]) : ''}</td>`).join('')}</tr></table></div>`;
+  const tr = S.sel && S.sel.key ? document.querySelector(`table.rep tr[data-no="${CSS.escape(S.sel.key)}"]`) : null;
+  if (tr) tr.scrollIntoView({ block: 'center' });
+}
+// ── 施設マスター・売上マスター・取込（下の 3 つのタブ） ──
+async function loadFac(force) { if (!S.fac || force) S.fac = (await api('/api/master/facilities')).facilities; }
+async function loadTab() {
+  if (S.tab === 'fac' || S.tab === 'imp' || S.tab === 'sale') await loadFac();
+  if (S.tab === 'sale' && S.month && !S.sales) S.sales = (await api('/api/master/sales?m=' + S.month)).sales;
+  if (S.tab === 'imp' && !S.imports) S.imports = (await api('/api/import/list')).imports;
+}
+/** マスターや明細を変えたあと、②③④ を作り直させる */
+async function afterMasterChange() {
+  S.lines = null; S.report = null;
+  if (S.month) { S.data = await api('/api/month?m=' + S.month + '&reload=1'); }
+}
+const SYNC_WARN = '<div class="banner">ここで直した値は、スプレッドシートから同期すると、スプレッドシートの値に戻る項目があります（施設の項目・固定費・同期で入った予約）。'
+  + '画面で足した別名・予約・取り込んだ請求書は同期しても残ります。スプレッドシートと並行で使う間は、スプレッドシート側も同じように直してください。</div>';
+const facLabel = (f) => f.claude_id + ' ' + f.name;
+const facOptions = () => `<datalist id="facList">${(S.fac || []).map((f) => `<option value="${esc(facLabel(f))}">`).join('')}</datalist>`;
+const cidOf = (v) => { const m = String(v || '').trim().match(/^([A-Za-z]{2}-[A-Za-z0-9]{2}\d{4})/); return m ? m[1].toUpperCase() : null; };
+const lastChange = (lc) => lc ? `<span class="note">最後に画面で変更: ${new Date(lc.at).toLocaleString('ja-JP')} ${esc(lc.editor || '')}</span>` : '';
+
+const FAC_FIELDS = [['name', '施設名'], ['facility_no', '物件№'], ['address', '住所'], ['bill_to', '請求先（オーナー）'], ['owner_no', 'オーナー番号'],
+  ['commission_rate', '運営代行の料率（%）'], ['open_status', '開業'], ['rank', 'ランク'], ['prefecture', '都道府県'], ['area', 'エリア'],
+  ['bedrooms', '寝室数'], ['capacity', '定員'], ['beds', 'ベッド数'], ['translate_lang', '翻訳する言語']];
+const FIXED_ITEMS = ['固定回線（Wi-Fi）', 'ゴミ回収費', '消耗品費', '施設外帳場代', 'Netflix利用料', '賃料'];
+const facVal = (f, k) => k === 'commission_rate' ? (f[k] == null ? '' : +(f[k] * 100).toFixed(4)) : (f[k] ?? '');
+function renderFacility() {
+  const isNew = !S.sel.key; const f = isNew ? { aliases: [], fixed_costs: [] } : S.fac.find((x) => x.claude_id === S.sel.key);
+  if (!f) { $('#detail').innerHTML = '<div class="empty">施設が見つかりません</div>'; return; }
+  S.facCosts = (f.fixed_costs || []).map((c) => ({ ...c }));
+  const site = f.aliases.filter((a) => a.source === 'site').map((a) => a.alias);
+  const master = f.aliases.filter((a) => a.source !== 'site').map((a) => a.alias);
+  $('#detail').innerHTML = `
+    <h2>${isNew ? '新しい施設' : esc(f.name)}</h2>
+    <div class="meta">${isNew ? '' : esc(f.claude_id) + '　スプレッドシートの ' + (f.source_row ? f.source_row + ' 行目' : '（画面で追加）')}　${lastChange(f.last_change)}</div>
+    ${SYNC_WARN}
+    <h3>施設の項目</h3>
+    <div class="form" id="facForm">
+      ${isNew ? '<label>管理番号</label><input data-k="claude_id" placeholder="OS-NR0001"><span></span><span></span>' : ''}
+      ${FAC_FIELDS.map(([k, l]) => `<label>${l}</label><input data-k="${k}" value="${esc(facVal(f, k))}"${k === 'bill_to' ? ' list="ownerList"' : ''}>`).join('')}
+    </div>
+    <datalist id="ownerList">${[...new Set((S.fac || []).map((x) => x.bill_to).filter(Boolean))].sort().map((b) => `<option value="${esc(b)}">`).join('')}</datalist>
+    <p><button class="primary" data-act="fac-save">${isNew ? '施設を足す' : '施設の項目を保存'}</button>
+      <span class="note">請求先は、無い名前を入れると新しいオーナーとして足します。</span></p>
+    ${isNew ? '' : `
+    <h3>別名（請求書の物件名をこの施設に当てるのに使う）</h3>
+    <div>${master.length ? master.map((a) => `<span class="chip">${esc(a)}</span>`).join('') + '<span class="note">（スプレッドシートの別名。ここでは直せません）</span>' : '<span class="note">スプレッドシートの別名はありません。</span>'}</div>
+    <p class="note">画面で足す別名（1 行に 1 つ）。同期しても残ります。</p>
+    <textarea id="facAliases" rows="3" style="width:100%">${esc(site.join('\n'))}</textarea>
+    <p><button data-act="fac-aliases">別名を保存</button></p>
+    <h3>固定費（請求書が来ない費目を毎月入れる金額）</h3>
+    <div id="facCosts"></div>
+    <p><button data-act="fc-add">行を足す</button> <button data-act="fac-costs">固定費を保存</button></p>`}`;
+  if (!isNew) renderFixedCosts();
+}
+function renderFixedCosts() {
+  const sel = (i, k, opts, v) => `<select data-fc="${i}" data-k="${k}">${opts.map(([ov, ol]) => `<option value="${esc(ov)}"${String(v) === String(ov) ? ' selected' : ''}>${esc(ol)}</option>`).join('')}</select>`;
+  $('#facCosts').innerHTML = `<table><tr><th>費目</th><th>金額</th><th>税区分</th><th>どの月の分</th><th>いつから（YYYY-MM）</th><th>いつまで</th><th></th></tr>
+    ${S.facCosts.map((c, i) => `<tr><td>${sel(i, 'item', FIXED_ITEMS.map((x) => [x, x]), c.item)}</td>
+      <td class="num"><input data-fc="${i}" data-k="amount" value="${esc(c.amount ?? '')}"></td>
+      <td>${sel(i, 'tax_basis', [['税抜', '税抜'], ['税込', '税込']], c.tax_basis || '税抜')}</td>
+      <td>${sel(i, 'month_offset', [[-1, '前月分'], [0, '当月分'], [1, '翌月分']], c.month_offset ?? 0)}</td>
+      <td><input data-fc="${i}" data-k="valid_from" value="${esc(c.valid_from || '')}" placeholder="2026-10"></td>
+      <td><input data-fc="${i}" data-k="valid_to" value="${esc(c.valid_to || '')}" placeholder="（空 = ずっと）"></td>
+      <td class="ops"><button class="small" data-act="fc-del" data-i="${i}">✕</button></td></tr>`).join('') || '<tr><td colspan="7" class="note">固定費はありません</td></tr>'}</table>`;
+}
+
+const SALE_COLS = [['channel', '予約サイト', 't'], ['checkin', 'チェックイン', 'd'], ['checkout', 'チェックアウト', 'd'], ['guest_name', '予約者', 't'],
+  ['guest_count', '人数', 'n'], ['stay_days', '泊数', 'n'], ['status', '状態', 't'], ['sales_gross', '売上', 'n'], ['received', '受取金額', 'n'],
+  ['cleaning_fee', '清掃料', 'n'], ['ota_fee', 'OTA手数料', 'n'], ['claude_id', '施設（管理番号）', 'f']];
+const NONE_KEY = '__none';
+function saleGroups() {
+  const by = new Map();
+  for (const r of S.sales) {
+    const k = r.claude_id || NONE_KEY;
+    if (!by.has(k)) by.set(k, { key: k, name: k === NONE_KEY ? '施設に当たっていない予約' : (r.facility_name || k), rows: [] });
+    by.get(k).rows.push(r);
+  }
+  const none = by.get(NONE_KEY);
+  const rest = [...by.values()].filter((g) => g !== none).sort((a, b) => String(a.key).localeCompare(String(b.key)));
+  return none ? [none, ...rest] : rest;
+}
+function renderSales() {
+  const g = saleGroups().find((x) => x.key === S.sel.key) || { key: S.sel.key, name: (S.fac.find((f) => f.claude_id === S.sel.key) || {}).name || S.sel.key, rows: [] };
+  const rows = [...g.rows, ...(S.newSales || []).filter((r) => r.claude_id === (g.key === NONE_KEY ? null : g.key))];
+  const cell = (r, [k, , t]) => {
+    const d = S.dirty.get(String(r.id)) || {}; const v = k in d ? d[k] : r[k];
+    const cls = k in d ? 'dirty' : '';
+    if (t === 'f') return `<td><input class="${cls}" data-sid="${r.id}" data-k="${k}" list="facList" size="16" value="${esc(v ? facLabel(S.fac.find((f) => f.claude_id === v) || { claude_id: v, name: '' }) : '')}"></td>`;
+    return `<td class="${t === 'n' ? 'num' : ''}"><input class="${cls}" data-sid="${r.id}" data-k="${k}" size="${t === 'n' ? 7 : t === 'd' ? 10 : 9}" value="${esc(t === 'n' ? yen(v) : (v ?? ''))}"${t === 'd' ? ' placeholder="YYYY-MM-DD"' : ''}></td>`;
+  };
+  $('#detail').innerHTML = `
+    <h2>${esc(g.name)}</h2>
+    <div class="meta">${esc(S.month)} の売上（予約）　${g.key === NONE_KEY ? '' : esc(g.key)}</div>
+    ${SYNC_WARN}
+    <p class="note">値を直して行の「保存」を押すと、売上マスターが変わり、② の売上も作り直します。「外す」は行を消さずに計算から外します（戻せます）。施設を変えると別の施設の ② に移ります。</p>
+    ${facOptions()}
+    <div class="scrollx"><table><tr>${SALE_COLS.map((c) => `<th>${c[1]}</th>`).join('')}<th></th></tr>
+    ${rows.map((r) => `<tr class="${r.removed_reason ? 'removed' : r.site ? 'added' : ''}">${SALE_COLS.map((c) => cell(r, c)).join('')}
+      <td class="ops"><button class="small" data-act="sale-save" data-sid="${r.id}" ${S.dirty.has(String(r.id)) || String(r.id).startsWith('new') ? '' : 'disabled'}>保存</button>
+      ${String(r.id).startsWith('new') ? `<button class="small" data-act="sale-cancel" data-sid="${r.id}">やめる</button>`
+        : r.removed_reason ? `<button class="small" data-act="sale-restore" data-sid="${r.id}" title="${esc(r.removed_reason)}">戻す</button>`
+        : `<button class="small" data-act="sale-remove" data-sid="${r.id}">外す</button>`}
+      ${r.removed_reason ? `<br><span class="note">外した理由: ${esc(r.removed_reason)}</span>` : ''}${r.last_change ? '<br>' + lastChange(r.last_change) : ''}</td></tr>`).join('')
+      || `<tr><td colspan="${SALE_COLS.length + 1}" class="note">この月の予約はありません</td></tr>`}</table></div>
+    <p><button data-act="sale-add">予約を足す</button></p>`;
+}
+
+function renderImport() {
+  const key = S.sel.key;
+  if (key) {
+    const i = S.imports.find((x) => x.source_tab === key);
+    if (!i) { $('#detail').innerHTML = '<div class="empty">見つかりません</div>'; return; }
+    $('#detail').innerHTML = `<h2>${esc(i.issuer || '')}</h2>
+      <div class="meta">${esc(i.file_name || '')}　請求書番号 ${esc(i.invoice_no || '')}　発行日 ${esc(i.issue_date || '')}</div>
+      <table class="ro"><tr><th>計上月</th><td>${esc((i.period_months || []).join(', '))}</td></tr><tr><th>明細</th><td>${i.line_count} 行　${yen(i.total)} 円</td></tr>
+      <tr><th>取り込んだ人・時</th><td>${esc(i.created_by || '')}　${new Date(i.created_at).toLocaleString('ja-JP')}</td></tr><tr><th>読み取り</th><td>${esc(i.model || '')}</td></tr>
+      ${i.deleted_at ? `<tr><th>取り消し</th><td>${esc(i.deleted_by || '')}　${new Date(i.deleted_at).toLocaleString('ja-JP')}</td></tr>` : ''}</table>
+      <p class="note">明細は ① 請求書一覧の「${esc(i.issuer || '')}」に入っています。</p>
+      ${i.deleted_at ? '' : `<p><button data-act="imp-delete" data-tab="${esc(key)}">この取込を取り消す（明細を消す）</button></p>`}`;
+    return;
+  }
+  const x = S.imp;
+  let h = `<h2>業者の請求書を取り込む</h2>
+    <p class="note">PDF か画像を選んで「読み取る」を押すと、Claude が明細を読み、施設と計上月の案を付けます（1〜2 分かかることがあります）。案を確かめて直してから「保存」すると ① に入り、②③④ に反映されます。
+    計上月は、ファイル名に「2026-11」「11月」などがあればそれを使い、無ければ請求期間・発行日の月です。</p>
+    <p><input type="file" id="impFile" accept="application/pdf,image/png,image/jpeg,image/gif,image/webp"> <button class="primary" data-act="imp-read">読み取る</button> <span id="impMsg" class="note"></span></p>`;
+  if (x) {
+    const sum = x.lines.reduce((t, l) => t + (Number(l.amount) || 0), 0);
+    const hf = (k, l) => `<label>${l}</label><input data-h="${k}" value="${esc(x.header[k] ?? '')}">`;
+    h += `<h3>${esc(x.file_name)}</h3>
+      <div class="form">${hf('issuer', '発行者')}${hf('invoice_no', '請求書番号')}${hf('issue_date', '発行日')}${hf('subject', '件名')}
+        ${hf('period_start', '請求期間 開始')}${hf('period_end', '請求期間 終了')}${hf('invoice_total', '請求書の合計（税込）')}${hf('note', '備考')}</div>
+      <p class="note">明細の合計 ${yen(sum)} 円${x.header.invoice_total != null ? '　請求書の合計 ' + yen(x.header.invoice_total) + ' 円' : ''}　計上月の決め方: ${esc(x.monthFrom)}　読み取り: ${esc(x.model)}</p>
+      ${facOptions()}
+      <div class="scrollx"><table><tr><th>品目</th><th>金額</th><th>税区分</th><th>請求書の物件名・部屋・住所</th><th>施設</th><th>当て方</th><th>計上月</th><th>備考</th><th></th></tr>
+      ${x.lines.map((l, i) => `<tr class="${!l.cid ? 'warn' : l.match.fuzzy ? 'warn' : ''}">
+        <td><input data-li="${i}" data-k="item" value="${esc(l.item ?? '')}"></td>
+        <td class="num"><input data-li="${i}" data-k="amount" value="${esc(yen(l.amount))}"></td>
+        <td><select data-li="${i}" data-k="tax_basis">${['', '税抜', '税込', '非課税'].map((t) => `<option value="${t}"${(l.tax_basis || '') === t ? ' selected' : ''}>${t || '（不明）'}</option>`).join('')}</select></td>
+        <td class="note">${esc([l.property_name, l.room_no, l.address, l.claude_id].filter(Boolean).join(' / '))}</td>
+        <td><input data-li="${i}" data-k="cid" list="facList" value="${esc(l.cid ? facLabel(S.fac.find((f) => f.claude_id === l.cid) || { claude_id: l.cid, name: '' }) : '')}" placeholder="施設に当てない"></td>
+        <td class="note">${esc(l.match.method)}${l.match.fuzzy ? ' <span class="badge warn">推測</span>' : ''}</td>
+        <td><input data-li="${i}" data-k="period_month" value="${esc(l.period_month || '')}" placeholder="YYYY-MM" style="width:80px"></td>
+        <td><input data-li="${i}" data-k="note" value="${esc(l.note ?? '')}"></td>
+        <td class="ops"><button class="small" data-act="imp-row-del" data-i="${i}">✕</button></td></tr>`).join('')}</table></div>
+      <p class="note">橙色は施設に当たらない・推測で当てた行です。施設を空にした行は「施設に振り分けられない行」として ① に入ります。</p>
+      <p><button class="primary" data-act="imp-save">${x.lines.length} 行を保存</button> <button data-act="imp-clear">やめる</button></p>`;
+  }
+  $('#detail').innerHTML = h;
+}
+const fileB64 = (file) => new Promise((ok, ng) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => ng(r.error); r.readAsDataURL(file); });
+
+$('#detail').addEventListener('input', (ev) => {
+  const el = ev.target;
+  if (el.dataset.fc != null) { const c = S.facCosts[+el.dataset.fc]; const k = el.dataset.k; c[k] = k === 'month_offset' ? +el.value : el.value; return; }
+  if (el.dataset.li != null) { const l = S.imp.lines[+el.dataset.li]; const k = el.dataset.k;
+    if (k === 'cid') l.cid = cidOf(el.value); else if (k === 'amount') l.amount = String(el.value).replace(/[,¥\s]/g, ''); else l[k] = el.value || null; return; }
+  if (el.dataset.h) { S.imp.header[el.dataset.h] = el.value || null; return; }
+  if (el.dataset.sid) {
+    const id = el.dataset.sid; const k = el.dataset.k; const col = SALE_COLS.find((c) => c[0] === k);
+    let v = col[2] === 'n' ? String(el.value).replace(/[,¥\s]/g, '') : col[2] === 'f' ? cidOf(el.value) : el.value.trim();
+    const r = [...S.sales, ...(S.newSales || [])].find((x) => String(x.id) === id);
+    const d = S.dirty.get(id) || {};
+    if (String(r[k] ?? '') === String(v ?? '')) delete d[k]; else d[k] = v === '' ? null : v;
+    if (Object.keys(d).length) S.dirty.set(id, d); else S.dirty.delete(id);
+    el.classList.toggle('dirty', k in d);
+    const b = document.querySelector(`button[data-act="sale-save"][data-sid="${CSS.escape(id)}"]`); if (b) b.disabled = !S.dirty.has(id) && !id.startsWith('new');
+  }
+  if (el.dataset.k && el.closest('#facForm')) el.classList.add('dirty');
+});
+
+async function masterAct(act, b) {
+  try {
+    if (act === 'fac-save') {
+      const isNew = !S.sel.key; const f = isNew ? {} : S.fac.find((x) => x.claude_id === S.sel.key);
+      const values = {}; let cid = S.sel.key;
+      for (const el of document.querySelectorAll('#facForm input[data-k]')) {
+        const k = el.dataset.k; if (k === 'claude_id') { cid = el.value.trim().toUpperCase(); continue; }
+        if (String(el.value) === String(facVal(f, k))) continue;
+        values[k] = k === 'commission_rate' ? (el.value === '' ? '' : String(Number(el.value) / 100)) : el.value;
+      }
+      if (!Object.keys(values).length) { toast('変えた項目がありません'); return; }
+      await api('/api/master/facility', { claude_id: cid, values, create: isNew });
+      await loadFac(true); await afterMasterChange(); S.sel = { kind: 'fac', key: cid }; renderList(); renderFacility(); toast('施設を保存しました');
+    } else if (act === 'fac-aliases') {
+      await api('/api/master/aliases', { claude_id: S.sel.key, aliases: $('#facAliases').value.split('\n').map((x) => x.trim()).filter(Boolean) });
+      await loadFac(true); renderFacility(); toast('別名を保存しました（次に取り込む請求書から使います）');
+    } else if (act === 'fc-add') { S.facCosts.push({ item: FIXED_ITEMS[0], amount: 0, tax_basis: '税抜', month_offset: 0, valid_from: S.month || '', valid_to: '' }); renderFixedCosts(); }
+    else if (act === 'fc-del') { S.facCosts.splice(+b.dataset.i, 1); renderFixedCosts(); }
+    else if (act === 'fac-costs') {
+      for (const c of S.facCosts) {
+        if (!/^\d{4}-\d{2}$/.test(c.valid_from || '')) throw new Error('「いつから」は YYYY-MM で入れてください');
+        if (c.valid_to && !/^\d{4}-\d{2}$/.test(c.valid_to)) throw new Error('「いつまで」は YYYY-MM か空で入れてください');
+        if (!(Number(String(c.amount).replace(/[,¥\s]/g, '')) >= 0)) throw new Error('金額は 0 以上の数字で入れてください');
+        c.amount = Number(String(c.amount).replace(/[,¥\s]/g, ''));
+      }
+      await api('/api/master/fixed_costs', { claude_id: S.sel.key, costs: S.facCosts });
+      await loadFac(true); await afterMasterChange(); renderList(); renderFacility(); toast('固定費を保存しました');
+    } else if (act === 'sale-add') {
+      S.newSales = S.newSales || []; const id = 'new' + Date.now();
+      S.newSales.push({ id, claude_id: S.sel.key === NONE_KEY ? null : S.sel.key, channel: '', checkin: null, checkout: null, guest_name: '', site: true });
+      renderSales();
+    } else if (act === 'sale-cancel') { S.newSales = S.newSales.filter((r) => String(r.id) !== b.dataset.sid); S.dirty.delete(b.dataset.sid); renderSales(); }
+    else if (act === 'sale-save') {
+      const id = b.dataset.sid; const isNew = id.startsWith('new');
+      const values = { ...(S.dirty.get(id) || {}) };
+      if (isNew) { values.target_month = S.month; const r = S.newSales.find((x) => String(x.id) === id); if (!('claude_id' in values)) values.claude_id = r.claude_id; }
+      await api('/api/master/sale', { id: isNew ? null : Number(id), values });
+      if (isNew) S.newSales = S.newSales.filter((r) => String(r.id) !== id);
+      S.dirty.delete(id); await reloadSales(); toast('売上を保存しました');
+    } else if (act === 'sale-remove' || act === 'sale-restore') {
+      let reason = null;
+      if (act === 'sale-remove') { reason = prompt('この予約を計算から外します。理由'); if (!reason) return; }
+      await api('/api/master/sale_remove', { id: Number(b.dataset.sid), reason });
+      await reloadSales(); toast(act === 'sale-remove' ? '外しました' : '戻しました');
+    } else if (act === 'imp-read') {
+      const f = $('#impFile').files[0]; if (!f) { toast('ファイルを選んでください'); return; }
+      if (f.size > 20 * 1024 * 1024) { toast('20MB までのファイルにしてください'); return; }
+      b.disabled = true; $('#impMsg').textContent = '読み取り中…（1〜2 分かかることがあります）';
+      try {
+        const r = await api('/api/import/extract', { file: { name: f.name, mime: f.type || 'application/pdf', data: await fileB64(f) }, month: S.month });
+        r.lines.forEach((l) => { l.cid = l.match.claude_id; });
+        S.imp = r; renderImport();
+      } finally { b.disabled = false; const m = $('#impMsg'); if (m) m.textContent = ''; }
+    } else if (act === 'imp-row-del') { S.imp.lines.splice(+b.dataset.i, 1); renderImport(); }
+    else if (act === 'imp-clear') { S.imp = null; renderImport(); }
+    else if (act === 'imp-save') {
+      const x = S.imp; b.disabled = true;
+      const lines = x.lines.map((l) => ({ ...l, claude_id_final: l.cid || null }));
+      const r = await api('/api/import/save', { file_name: x.file_name, header: x.header, lines, model: x.model });
+      S.imp = null; S.imports = null; await loadTab(); await afterMasterChange();
+      S.sel = { kind: 'imp', key: r.source_tab }; renderList(); renderImport();
+      toast(`${r.inserted} 行を取り込みました` + (r.duplicates.length ? `（${r.duplicates.length} 行は取り込み済みのため飛ばしました）` : ''), 8000);
+    } else if (act === 'imp-delete') {
+      if (!confirm('この取込の明細を ① から消します。よろしいですか？')) return;
+      const r = await api('/api/import/delete', { source_tab: b.dataset.tab });
+      S.imports = null; await loadTab(); await afterMasterChange(); renderList(); renderImport(); toast(`${r.deleted} 行を消しました`);
+    }
+  } catch (e) { toast('できませんでした: ' + e.message, 8000); b.disabled = false; }
+}
+async function reloadSales() { S.sales = (await api('/api/master/sales?m=' + S.month)).sales; await afterMasterChange(); renderList(); renderSales(); }
+
 async function gotoStatement(id) {
   document.querySelectorAll('#side .tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === 'st'));
   S.tab = 'st'; await openDoc('st', id);
@@ -299,6 +613,10 @@ async function openDoc(kind, key) {
   S.pending.clear(); updateSavebar();
   S.sel = { kind, key }; renderList();
   if (kind === 'line') { renderLines(); return; }
+  if (kind === 'rep') { renderReport(); return; }
+  if (kind === 'fac') { S.dirty.clear(); renderFacility(); return; }
+  if (kind === 'sale') { S.dirty.clear(); renderSales(); return; }
+  if (kind === 'imp') { renderImport(); return; }
   try {
     S.doc = kind === 'st'
       ? await api(`/api/statement?m=${S.month}&id=${encodeURIComponent(key)}`)
@@ -462,7 +780,7 @@ async function commit(st, inv, msg) {
   $('#save').disabled = true;
   try {
     await api('/api/edits', { month: S.month, statement_edits: st, owner_invoice_edits: inv });
-    S.pending.clear(); updateSavebar(); $('#reason').value = '';
+    S.pending.clear(); updateSavebar(); $('#reason').value = ''; S.lines = null; S.report = null;
     S.data = await api('/api/month?m=' + S.month); renderList();
     const { kind, key } = S.sel; S.sel = null; await openDoc(kind, key);
     toast(msg);
@@ -482,9 +800,10 @@ $('#detail').addEventListener('click', async (ev) => {
   const g = ev.target.closest('a[data-goto]'); if (g) { gotoStatement(g.dataset.goto); return; }
   const b = ev.target.closest('button[data-act]'); if (!b) return;
   const { act, section, ref, id } = b.dataset;
+  if (/^(fac|fc|sale|imp)-/.test(act)) { await masterAct(act, b); return; }
   if (act === 'revoke') {
     const why = prompt('この手直しを取り消します。理由（任意）'); if (why === null) return;
-    try { await api('/api/revoke', { month: S.month, ids: [id], reason: why || null });
+    try { await api('/api/revoke', { month: S.month, ids: [id], reason: why || null }); S.lines = null; S.report = null;
       S.data = await api('/api/month?m=' + S.month); renderList(); const { kind, key } = S.sel; S.sel = null; await openDoc(kind, key); toast('取り消しました'); }
     catch (e) { toast('取り消せませんでした: ' + e.message, 6000); }
     return;
@@ -520,6 +839,8 @@ document.querySelectorAll('#side .tabs button').forEach((b) => b.onclick = () =>
   document.querySelectorAll('#side .tabs button').forEach((x) => x.classList.toggle('on', x === b));
   S.tab = b.dataset.tab; renderList();
   if (S.tab === 'line' && !S.lines && S.month) loadLines().then(renderList).catch((e) => toast('読み込めませんでした: ' + e.message, 6000));
+  loadTab().then(renderList).catch((e) => toast('読み込めませんでした: ' + e.message, 6000));
+  if (S.tab === 'rep' && S.month) loadReport().then(() => { renderList(); if (!S.sel || S.sel.kind !== 'rep') openDoc('rep', ''); }).catch((e) => toast('読み込めませんでした: ' + e.message, 6000));
 });
 $('#q').oninput = () => { renderList(); if (S.sel && S.sel.kind === 'line') renderLines(); }; $('#onlyFlag').onchange = renderList;
 $('#load').onclick = () => openMonth(false);
