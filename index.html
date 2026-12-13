@@ -458,20 +458,41 @@ function renderFixedCosts() {
       <td class="ops"><button class="small" data-act="fc-del" data-i="${i}">✕</button></td></tr>`).join('') || '<tr><td colspan="7" class="note">固定費はありません</td></tr>'}</table>`;
 }
 
-const SALE_COLS = [['channel', '予約サイト', 't'], ['checkin', 'チェックイン', 'd'], ['checkout', 'チェックアウト', 'd'], ['guest_name', '予約者', 't'],
+const SALE_COLS = [['property_name', '物件名（AirHost）', 't'], ['channel', '予約サイト', 't'], ['checkin', 'チェックイン', 'd'], ['checkout', 'チェックアウト', 'd'], ['guest_name', '予約者', 't'],
   ['guest_count', '人数', 'n'], ['stay_days', '泊数', 'n'], ['status', '状態', 't'], ['sales_gross', '売上', 'n'], ['received', '受取金額', 'n'],
   ['cleaning_fee', '清掃料', 'n'], ['ota_fee', 'OTA手数料', 'n'], ['claude_id', '施設（管理番号）', 'f']];
 const NONE_KEY = '__none';
 function saleGroups() {
   const by = new Map();
   for (const r of S.sales) {
-    const k = r.claude_id || NONE_KEY;
-    if (!by.has(k)) by.set(k, { key: k, name: k === NONE_KEY ? '施設に当たっていない予約' : (r.facility_name || k), rows: [] });
+    // 施設が空でも、② と同じ当て方（物件名・別名など）で当たる施設があればそこに並べる
+    const k = r.claude_id || r.auto_claude_id || NONE_KEY;
+    if (!by.has(k)) by.set(k, { key: k, name: k === NONE_KEY ? '施設に当たっていない予約' : (r.facility_name || r.auto_name || k), rows: [] });
     by.get(k).rows.push(r);
   }
   const none = by.get(NONE_KEY);
   const rest = [...by.values()].filter((g) => g !== none).sort((a, b) => String(a.key).localeCompare(String(b.key)));
   return none ? [none, ...rest] : rest;
+}
+// 施設に当たっていない予約を、物件名ごとにまとめて施設に当てる
+function assignHtml(rows) {
+  const by = new Map();
+  for (const r of rows) {
+    if (!r.property_name || r.removed_reason) continue;
+    const x = by.get(r.property_name) || { name: r.property_name, n: 0, recv: 0 };
+    x.n++; x.recv += Number(r.received) || 0; by.set(r.property_name, x);
+  }
+  S.assignNames = [...by.values()];
+  if (!S.assignNames.length) return '';
+  return `<h3>物件名ごとに施設を指定する</h3>
+    <p class="note">AirHost の物件名が施設マスタの名前・別名と合わないと、施設に当たりません。施設を選んで「当てる」を押すと、この物件名で施設が空の予約を<b>全部の月</b>でその施設に当て、② の売上に入れます。
+    「別名に足す」にしておくと物件名が施設の別名になり、これから取り込む・同期される予約も自動で当たります。画面で当てた施設は、スプレッドシートから同期しても戻りません。</p>
+    <table><tr><th>物件名（AirHost）</th><th>この月の件数</th><th>受取金額</th><th>施設</th><th>別名に足す</th><th></th></tr>
+    ${S.assignNames.map((x, i) => `<tr><td>${esc(x.name)}</td><td class="num">${x.n}</td><td class="num">${yen(x.recv)}</td>
+      <td><input id="asg${i}" list="facList" size="22" placeholder="施設を選ぶ"></td>
+      <td><input type="checkbox" id="asgA${i}" checked></td>
+      <td class="ops"><button class="small" data-act="sale-assign" data-i="${i}">当てる</button></td></tr>`).join('')}</table>
+    <h3>予約ごとに直す</h3>`;
 }
 function renderSales() {
   const g = saleGroups().find((x) => x.key === S.sel.key) || { key: S.sel.key, name: (S.fac.find((f) => f.claude_id === S.sel.key) || {}).name || S.sel.key, rows: [] };
@@ -479,7 +500,7 @@ function renderSales() {
   const cell = (r, [k, , t]) => {
     const d = S.dirty.get(String(r.id)) || {}; const v = k in d ? d[k] : r[k];
     const cls = k in d ? 'dirty' : '';
-    if (t === 'f') return `<td><input class="${cls}" data-sid="${r.id}" data-k="${k}" list="facList" size="16" value="${esc(v ? facLabel(S.fac.find((f) => f.claude_id === v) || { claude_id: v, name: '' }) : '')}"></td>`;
+    if (t === 'f') return `<td><input class="${cls}" data-sid="${r.id}" data-k="${k}" list="facList" size="16" value="${esc(v ? facLabel(S.fac.find((f) => f.claude_id === v) || { claude_id: v, name: '' }) : '')}"${!v && r.auto_claude_id ? ` placeholder="${esc('物件名で自動: ' + r.auto_claude_id)}" title="施設は空ですが、物件名から ${esc(r.auto_name || '')} の ② に入っています"` : ''}></td>`;
     return `<td class="${t === 'n' ? 'num' : ''}"><input class="${cls}" data-sid="${r.id}" data-k="${k}" size="${t === 'n' ? 7 : t === 'd' ? 10 : 9}" value="${esc(t === 'n' ? yen(v) : (v ?? ''))}"${t === 'd' ? ' placeholder="YYYY-MM-DD"' : ''}></td>`;
   };
   $('#detail').innerHTML = `
@@ -488,6 +509,7 @@ function renderSales() {
     ${SYNC_WARN}
     <p class="note">値を直して行の「保存」を押すと、売上マスターが変わり、② の売上も作り直します。「外す」は行を消さずに計算から外します（戻せます）。施設を変えると別の施設の ② に移ります。</p>
     ${facOptions()}
+    ${g.key === NONE_KEY ? assignHtml(g.rows) : ''}
     <div class="scrollx"><table><tr>${SALE_COLS.map((c) => `<th>${c[1]}</th>`).join('')}<th></th></tr>
     ${rows.map((r) => `<tr class="${r.removed_reason ? 'removed' : r.site ? 'added' : ''}">${SALE_COLS.map((c) => cell(r, c)).join('')}
       <td class="ops"><button class="small" data-act="sale-save" data-sid="${r.id}" ${S.dirty.has(String(r.id)) || String(r.id).startsWith('new') ? '' : 'disabled'}>保存</button>
@@ -596,6 +618,13 @@ async function masterAct(act, b) {
       S.newSales = S.newSales || []; const id = 'new' + Date.now();
       S.newSales.push({ id, claude_id: S.sel.key === NONE_KEY ? null : S.sel.key, channel: '', checkin: null, checkout: null, guest_name: '', site: true });
       renderSales();
+    } else if (act === 'sale-assign') {
+      const i = +b.dataset.i; const x = S.assignNames[i]; const cid = cidOf($('#asg' + i).value);
+      if (!cid || !S.fac.some((f) => f.claude_id === cid)) { toast('施設を一覧から選んでください'); return; }
+      const r = await api('/api/master/sale_assign', { property_name: x.name, claude_id: cid, alias: $('#asgA' + i).checked });
+      await reloadSales(); if (r.alias === 'added') await loadFac(true);
+      toast(`${r.updated} 件の予約を ${r.name} に当てました` + (r.alias === 'added' ? '（別名に足しました）' : r.alias === 'exists' ? '（別名はもうあります）'
+        : String(r.alias).startsWith('other:') ? `（この物件名は ${r.alias.slice(6)} の別名なので足していません）` : ''));
     } else if (act === 'sale-cancel') { S.newSales = S.newSales.filter((r) => String(r.id) !== b.dataset.sid); S.dirty.delete(b.dataset.sid); renderSales(); }
     else if (act === 'sale-save') {
       const id = b.dataset.sid; const isNew = id.startsWith('new');
