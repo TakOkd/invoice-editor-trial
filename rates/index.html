@@ -28,9 +28,9 @@
   #list tr:hover td { background: #f3f6fb; }
   #list tr.on td { background: #e8efff; }
   #list tr.ended td { color: var(--muted); }
-  #area { display: flex; gap: 2px; padding: 0 12px; background: #eef1f5; border-bottom: 1px solid var(--line); }
-  #area button, #area a { border: 0; border-radius: 0; background: none; padding: 7px 14px; font-size: 13px; color: inherit; text-decoration: none; }
-  #area .on { box-shadow: inset 0 -2px var(--accent); font-weight: 600; background: #fff; }
+  #appArea { display: flex; gap: 2px; padding: 0 12px; background: #eef1f5; border-bottom: 1px solid var(--line); }
+  #appArea button, #appArea a { border: 0; border-radius: 0; background: none; padding: 7px 14px; font-size: 13px; color: inherit; text-decoration: none; }
+  #appArea .on { box-shadow: inset 0 -2px var(--accent); font-weight: 600; background: #fff; }
   .badge { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; background: #eef0f3; color: #374151; margin-right: 2px; }
   .badge.on { background: #dcfce7; color: #166534; }
   .badge.warn { background: #fde7c7; color: var(--warn); }
@@ -99,8 +99,8 @@
   <span class="who" id="who"></span>
   <button id="logout" style="display:none">ログアウト</button>
 </header>
-<!-- 上のメニューは請求書の画面（../index.html の nav#area）と同じ作り。並び・見た目を変えるときは両方そろえる -->
-<nav id="area">
+<!-- 上のメニューは請求書の画面（../index.html の nav#area）と同じ作り（ここでは #area がエリアの絞り込みに使われているので #appArea）。並び・見た目を変えるときは両方そろえる -->
+<nav id="appArea">
   <a href="../">運営明細・請求書</a>
   <a href="./" class="on">料金表</a>
   <a href="../#fac">予約・マスター</a>
