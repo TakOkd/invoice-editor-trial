@@ -51,6 +51,10 @@
   .form input[type=text], .form input[type=number] { width: 100%; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; text-align: right; }
   .form textarea { grid-column: 2 / 4; width: 100%; min-height: 40px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; }
   .dirty { background: #ffe08a !important; }
+  .busyadd { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+  .busyadd input { padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; }
+  .busyadd #bdPrice { width: 110px; text-align: right; }
+  #busyList td { font-size: 12px; }
   .busygrid { display: grid; grid-template-columns: repeat(12, minmax(70px, 1fr)); gap: 4px; }
   .busygrid div { text-align: center; font-size: 12px; color: var(--muted); }
   .busygrid input { width: 100%; padding: 3px 4px; border: 1px solid var(--line); border-radius: 4px; text-align: right; }
@@ -92,17 +96,18 @@
   <div class="filter">
     <input type="search" id="q" placeholder="施設名・管理番号・エリアで絞る">
     <select id="area"><option value="">エリア: すべて</option></select>
+    <select id="br"><option value="">部屋: すべて</option></select>
     <label class="note"><input type="checkbox" id="onlyOn"> CSV に出す施設だけ</label>
     <label class="note"><input type="checkbox" id="showEnded"> 管理終了も出す</label>
     <span class="note" id="count"></span>
-    <span class="note">値下げは CSV を出した日から数えた日数で掛かります（181日以上先は下げない・繁忙月は下げない）。金額は 基本料金×% の平日の目安で、実際の日はさらに季節指数が掛かります（日ごとの値段は施設を選んだ下のカレンダー）。薄い字は既定の値。%のマスを押すと、その施設の入力欄へ移ります。</span>
+    <span class="note">値下げは CSV を出した日から数えた日数で掛かります（181日以上先は下げない・繁忙日は入れた金額そのまま）。金額は 基本料金×% の平日の目安で、実際の日はさらに季節指数が掛かります（日ごとの値段は施設を選んだ下のカレンダー）。薄い字は既定の値。%のマスを押すと、その施設の入力欄へ移ります。</span>
   </div>
   <div id="listBox">
     <table>
       <thead><tr><th>施設名</th><th>管理番号</th><th>エリア</th><th>区</th><th>部屋</th><th>CSV</th>
         <th class="num" title="181日以上先の平日（値下げなし）。実際の日はこれに区の季節指数が掛かる。右の%は市場平均に対する割合">基本料金<br><span class="note">181日〜・市場平均比</span></th><th class="num" title="金・土と祝前日の上乗せ">休前日</th>
         <th class="num" title="CSV を出した日から数えて 180〜91日前の値下げ">180〜91日前</th><th class="num" title="90〜31日前の値下げ">90〜31日前</th><th class="num" title="30日前〜当日の値下げ">30日前〜当日</th>
-        <th class="num">市場平均</th><th class="num">市場p75</th><th>繁忙月</th><th class="num">料金プラン</th><th>最後に直した人</th></tr></thead>
+        <th class="num">市場平均</th><th class="num">市場p75</th><th>繁忙日</th><th class="num">料金プラン</th><th>最後に直した人</th></tr></thead>
       <tbody id="list"></tbody>
     </table>
   </div>
@@ -205,6 +210,9 @@ async function loadList(keepSel = true) {
   const areas = [...new Set(S.list.map((f) => f.area_group).filter(Boolean))];
   const cur = $('#area').value;
   $('#area').innerHTML = '<option value="">エリア: すべて</option>' + areas.map((a) => `<option ${a === cur ? 'selected' : ''}>${esc(a)}</option>`).join('');
+  const brs = [...new Set(S.list.map((f) => f.br_cat).filter(Boolean))].sort((a, b) => parseInt(a) - parseInt(b) || a.localeCompare(b));
+  const curBr = $('#br').value;
+  $('#br').innerHTML = '<option value="">部屋: すべて</option>' + brs.map((a) => `<option ${a === curBr ? 'selected' : ''}>${esc(a)}</option>`).join('');
   renderList();
   if (keepSel && S.sel) select(S.sel.id, true);
 }
@@ -217,7 +225,14 @@ function renderLastExport(e) {
   el.className = days >= 7 ? 'note stale' : 'note';
   el.title = days >= 7 ? '値下げ%は出した日から数えるので、7日ごとに出し直して AirHost に取り込んでください' : '';
 }
-function busyText(b) { const ms = Object.keys(b || {}).map(Number).sort((x, y) => x - y); return ms.length ? ms.map((m) => m + '月').join('・') : ''; }
+// 繁忙日 {"2027-03-27": 30000}。一覧には今日以降の日数と、次の繁忙日
+const todayJst = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+function busyText(b) {
+  const t = todayJst(), ds = Object.keys(b || {}).filter((d) => d >= t).sort();
+  if (!ds.length) return '';
+  const [, m, d] = ds[0].split('-').map(Number);
+  return `${ds.length}日（次 ${m}/${d}）`;
+}
 // 施設ごとの%と、基本料金にその%を掛けた金額（季節指数を掛ける前の平日の目安）。
 // 空欄は既定を薄く出す（0 は「下げない」）。
 function pct(f, k, sign) {
@@ -235,8 +250,8 @@ function ratio(f) {
   return `<span class="ratio ${r < 85 ? 'lo' : r > 115 ? 'hi' : ''}" title="市場平均 ${yen(f.avg_price)} に対して">${r}%</span>`;
 }
 function renderList() {
-  const q = $('#q').value.trim().toLowerCase(), area = $('#area').value, onlyOn = $('#onlyOn').checked, ended = $('#showEnded').checked;
-  const rows = S.list.filter((f) => (ended || !f.ended) && (!onlyOn || f.csv_on) && (!area || f.area_group === area)
+  const q = $('#q').value.trim().toLowerCase(), area = $('#area').value, br = $('#br').value, onlyOn = $('#onlyOn').checked, ended = $('#showEnded').checked;
+  const rows = S.list.filter((f) => (ended || !f.ended) && (!onlyOn || f.csv_on) && (!area || f.area_group === area) && (!br || f.br_cat === br)
     && (!q || [f.name, f.claude_id, f.area_group, f.ward].join(' ').toLowerCase().includes(q)));
   $('#count').textContent = `${rows.length} / ${S.list.length} 施設`;
   $('#list').innerHTML = rows.map((f) => {
@@ -256,7 +271,7 @@ function renderList() {
       <td class="note">${esc(f.updated_by || '')}</td></tr>`;
   }).join('') || '<tr><td colspan="16" class="empty">当てはまる施設がありません。</td></tr>';
 }
-['q', 'area', 'onlyOn', 'showEnded'].forEach((id) => $('#' + id).addEventListener('input', renderList));
+['q', 'area', 'br', 'onlyOn', 'showEnded'].forEach((id) => $('#' + id).addEventListener('input', renderList));
 $('#list').addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-id]'); if (!tr) return;
   if (isDirty() && !confirm('保存していない変更があります。捨てて別の施設を開きますか？')) return;
@@ -293,7 +308,8 @@ function changes() {
     const a = f[k] ?? (k === 'memo' ? '' : k === 'csv_on' ? false : null), b = S.form[k] ?? (k === 'memo' ? '' : k === 'csv_on' ? false : null);
     if (String(a) !== String(b)) { out.patch[k] = b; out.n++; }
   }
-  for (let m = 1; m <= 12; m++) if (String(f.busy?.[m] ?? '') !== String(S.form.busy[m] ?? '')) { out.busy = S.form.busy; out.n++; }
+  const fb = f.busy || {}, days = new Set([...Object.keys(fb), ...Object.keys(S.form.busy)]);
+  for (const d of days) if (String(fb[d] ?? '') !== String(S.form.busy[d] ?? '')) { out.busy = S.form.busy; out.n++; }
   return out;
 }
 const isDirty = () => changes().n > 0;
@@ -318,10 +334,14 @@ function renderDetail() {
             <label>メモ</label><textarea data-k="memo" ${ro}>${esc(S.form.memo || '')}</textarea>
           </div>
         </div>
-        <div class="panel"><h3>繁忙月（平日の値段を手で入れる月）</h3>
-          <div class="busygrid">${Array.from({ length: 12 }, (_, i) => `<div>${i + 1}月</div>`).join('')}
-            ${Array.from({ length: 12 }, (_, i) => { const v = S.form.busy[i + 1]; return `<input type="text" inputmode="numeric" data-busy="${i + 1}" value="${esc(yen(v))}" class="${v ? 'has' : ''}" ${ro}>`; }).join('')}</div>
-          <p class="note">金額を入れた月は、その金額を平日の値段にします。休前日・特別料金日の上乗せはかかり、値下げはしません。空欄に戻すと普段の計算に戻ります。毎年同じ月に効きます。</p>
+        <div class="panel"><h3>繁忙日（日付と金額を手で入れる）</h3>
+          <div class="busyadd" ${ro ? 'style="display:none"' : ''}>
+            <input type="date" id="bdFrom"> 〜 <input type="date" id="bdTo" title="1日だけなら空欄">
+            <input type="text" id="bdPrice" inputmode="numeric" placeholder="金額（円）">
+            <button id="bdAdd">追加</button>
+          </div>
+          <div id="busyList"></div>
+          <p class="note">入れた日は、その金額をそのまま CSV に出します（季節指数・休前日・特別料金日・値下げは掛けません）。期間で入れると、その間の毎日が同じ金額になります。保存するまで反映されません。</p>
         </div>
         <div class="panel"><h3>変更履歴</h3><div id="hist" class="note">読み込み中…</div></div>
       </div>
@@ -333,14 +353,48 @@ function renderDetail() {
     el.classList.toggle('dirty', String(S.sel[k] ?? (k === 'memo' ? '' : k === 'csv_on' ? false : '')) !== String(S.form[k] ?? (k === 'memo' ? '' : k === 'csv_on' ? false : '')));
     onChange(k !== 'memo' && k !== 'csv_on');
   }));
-  $('#detail').querySelectorAll('[data-busy]').forEach((el) => el.addEventListener('input', () => {
-    const m = el.dataset.busy, v = num(el.value);
-    if (v == null) delete S.form.busy[m]; else S.form.busy[m] = v;
-    el.classList.toggle('has', v != null);
-    el.classList.toggle('dirty', String(S.sel.busy?.[m] ?? '') !== String(v ?? ''));
-    onChange(true);
-  }));
+  renderBusyList();
+  $('#bdAdd')?.addEventListener('click', addBusy);
+  $('#bdPrice')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') addBusy(); });
+  $('#busyList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-del]'); if (!b) return;
+    for (const d of b.dataset.del.split(',')) delete S.form.busy[d];
+    renderBusyList(); onChange(true);
+  });
   updateSavebar();
+}
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+const md = (d) => { const x = new Date(d + 'T00:00:00Z'); return `${x.getUTCFullYear()}/${x.getUTCMonth() + 1}/${x.getUTCDate()}（${WD[x.getUTCDay()]}）`; };
+const nextDay = (d) => new Date(Date.parse(d + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+function addBusy() {
+  const from = $('#bdFrom').value, to = $('#bdTo').value || from, price = num($('#bdPrice').value);
+  if (!from) return toast('日付を入れてください');
+  if (to < from) return toast('終わりの日が始まりの日より前です');
+  if (!price || price < 1000) return toast('金額を 1,000 円以上で入れてください');
+  let n = 0;
+  for (let d = from; d <= to; d = nextDay(d)) { S.form.busy[d] = price; if (++n > 400) return toast('期間が長すぎます（400日まで）'); }
+  $('#bdFrom').value = ''; $('#bdTo').value = ''; $('#bdPrice').value = '';
+  renderBusyList(); onChange(true);
+}
+// 続いた日で金額が同じものは1行にまとめて出す
+function busyGroups(b) {
+  const ds = Object.keys(b).sort(), out = [];
+  for (const d of ds) {
+    const g = out[out.length - 1];
+    if (g && g.price === b[d] && nextDay(g.to) === d) { g.to = d; g.days.push(d); } else out.push({ from: d, to: d, price: b[d], days: [d] });
+  }
+  return out;
+}
+function renderBusyList() {
+  const el = $('#busyList'); if (!el) return;
+  const t = todayJst(), saved = S.sel.busy || {}, ro = !S.me?.edit;
+  const gs = busyGroups(S.form.busy);
+  el.innerHTML = gs.length ? `<table class="hist"><tbody>${gs.map((g) => {
+    const changed = g.days.some((d) => saved[d] !== g.price), past = g.to < t;
+    return `<tr class="${past ? 'ended' : ''}"><td>${md(g.from)}${g.to !== g.from ? ' 〜 ' + md(g.to) : ''}</td><td class="num">${g.days.length}日</td>
+      <td class="num ${changed ? 'dirty' : ''}">${yen(g.price)} 円</td><td>${past ? '<span class="note">過ぎた日</span>' : ''}</td>
+      <td>${ro ? '' : `<button data-del="${g.days.join(',')}">消す</button>`}</td></tr>`;
+  }).join('')}</tbody></table>` : '<p class="note">まだありません。</p>';
 }
 function onChange(reprice) {
   updateSavebar();
@@ -393,7 +447,7 @@ function renderPreview() {
     const xs = byM.get(k), ps = xs.map((x) => x.p), busy = xs.some((x) => x.b);
     const wk = xs.filter((x) => !x.up).map((x) => x.p), ev = xs.filter((x) => x.up).map((x) => x.p);
     const avg = (a) => (a.length ? Math.round(a.reduce((s, v) => s + v, 0) / a.length) : null);
-    return `<tr class="${busy ? 'busy' : ''}"><td><a href="#" data-cal="${months.indexOf(k)}">${k}</a>${busy ? ' <span class="badge busy">繁忙月</span>' : ''}</td>
+    return `<tr class="${busy ? 'busy' : ''}"><td><a href="#" data-cal="${months.indexOf(k)}">${k}</a>${busy ? ' <span class="badge busy">繁忙日あり</span>' : ''}</td>
       <td class="num">${yen(Math.min(...ps))}</td><td class="num">${yen(avg(wk))}</td><td class="num">${yen(avg(ev))}</td><td class="num">${yen(Math.max(...ps))}</td></tr>`;
   }).join('');
   const k = months[S.calMonth], xs = byM.get(k);
@@ -408,7 +462,7 @@ function renderPreview() {
   }
   $('#preview').innerHTML = `
     <table class="months"><thead><tr><th>月</th><th class="num">最安</th><th class="num">平日の平均</th><th class="num">休前日・特別日の平均</th><th class="num">最高</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="note">今日（${esc(S.preview.today)}）に CSV を出したときの値段です。青い数字は値下げがかかった日、橙は休前日・特別料金日、桃色は繁忙月。</p>
+    <p class="note">今日（${esc(S.preview.today)}）に CSV を出したときの値段です。青い数字は値下げがかかった日、橙は休前日・特別料金日、桃色は繁忙日（入れた金額そのまま）。</p>
     <div class="calnav"><button data-step="-1" ${S.calMonth ? '' : 'disabled'}>◀</button><b>${k}</b><button data-step="1" ${S.calMonth < months.length - 1 ? '' : 'disabled'}>▶</button></div>
     <div class="cal">${['月', '火', '水', '木', '金', '土', '日'].map((w) => `<div class="h">${w}</div>`).join('')}${cells.join('')}</div>`;
   $('#preview').querySelectorAll('[data-cal]').forEach((a) => a.onclick = (e) => { e.preventDefault(); S.calMonth = Number(a.dataset.cal); renderPreview(); });
@@ -423,7 +477,7 @@ async function loadHistory() {
     if (S.sel !== f) return;
     $('#hist').innerHTML = h.length ? `<table class="hist"><thead><tr><th>いつ</th><th>だれ</th><th>項目</th><th class="num">前</th><th class="num">後</th></tr></thead><tbody>${
       h.map((x) => `<tr><td>${esc(new Date(x.at).toLocaleString('ja-JP'))}</td><td>${esc(x.who || '（スプレッドシートから写したとき）')}</td>
-        <td>${esc(x.table_name === 'busy_months' ? '繁忙月 ' + x.row_key + '月' : COL_JA[x.column_name] || x.column_name)}</td>
+        <td>${esc(x.table_name === 'busy_days' ? '繁忙日 ' + md(x.row_key) : x.table_name === 'busy_months' ? '繁忙月 ' + x.row_key + '月' : COL_JA[x.column_name] || x.column_name)}</td>
         <td class="num">${esc(x.old_value ?? '')}</td><td class="num">${esc(x.new_value ?? '')}</td></tr>`).join('')}</tbody></table>` : 'まだ変更はありません。';
   } catch (e) { $('#hist').textContent = '読めませんでした: ' + e.message; }
 }
