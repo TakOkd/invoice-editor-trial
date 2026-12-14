@@ -34,6 +34,8 @@
   .pct { font-size: 11px; margin-left: 4px; }
   .stale { color: var(--bad) !important; font-weight: 600; }
   td.pc { cursor: pointer; white-space: nowrap; }
+  td.lv-green { background: #dcfce7; } td.lv-yellow { background: #fef3c7; } td.lv-red { background: #fee2e2; }
+  .lv { padding: 0 4px; border-radius: 3px; } .lv.green { background: #dcfce7; } .lv.yellow { background: #fef3c7; } .lv.red { background: #fee2e2; }
   td.pc:hover { background: var(--edit); }
   .ratio { font-size: 11px; margin-left: 4px; color: var(--muted); }
   .ratio.lo { color: #1e40af; } .ratio.hi { color: var(--warn); }
@@ -102,6 +104,7 @@
     <span class="note" id="count"></span>
     <span class="note">値下げは CSV を出した日から数えた日数で掛かります（181日以上先は下げない・繁忙日は入れた金額そのまま）。金額は 基本料金×% の平日の目安で、実際の日はさらに季節指数が掛かります（日ごとの値段は施設を選んだ下のカレンダー）。薄い字は既定の値。%のマスを押すと、その施設の入力欄へ移ります。</span>
   </div>
+  <p class="note" id="paceNote" style="margin:2px 0 6px"></p>
   <div id="listBox">
     <table>
       <thead><tr><th>施設名</th><th>管理番号</th><th>エリア</th><th>区</th><th>部屋</th><th>CSV</th>
@@ -188,7 +191,7 @@ $('#verifyCode').onclick = async () => {
 $('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 
 // ── 状態 ──
-const S = { me: null, list: [], defaults: {}, sel: null, form: null, preview: null, calMonth: 0, previewTimer: null };
+const S = { me: null, list: [], defaults: {}, pace: {}, paceInfo: null, sel: null, form: null, preview: null, calMonth: 0, previewTimer: null };
 const FIELDS = ['csv_on', 'base_price', 'holiday_pct', 'lt_down_180', 'lt_down_90', 'lt_down_30', 'memo'];
 const LABEL = { csv_on: 'CSV に出す', base_price: '基本料金', holiday_pct: '休前日%', lt_down_180: '180日前の値下げ%', lt_down_90: '90日前の値下げ%', lt_down_30: '30日前の値下げ%', memo: 'メモ' };
 const COL_JA = { ...LABEL };
@@ -200,6 +203,7 @@ async function start() {
     $('#logout').style.display = '';
     $('#csvBtn').disabled = !S.me.edit;
     await loadList();
+    loadPace();
   } catch (e) { toast(e.message); }
 }
 async function loadList(keepSel = true) {
@@ -215,6 +219,33 @@ async function loadList(keepSel = true) {
   $('#br').innerHTML = '<option value="">部屋: すべて</option>' + brs.map((a) => `<option ${a === curBr ? 'selected' : ''}>${esc(a)}</option>`).join('');
   renderList();
   if (keepSel && S.sel) select(S.sel.id, true);
+}
+// 段階ごとの予約の入り具合（赤・黄・緑）。一覧の値下げのマスに色を付ける
+async function loadPace() {
+  try {
+    const j = await call('/api/pace');
+    S.pace = {};
+    for (const r of j.rows) (S.pace[r.facility_id] ||= {})[r.stage] = r;
+    S.paceInfo = j;
+    const lb = j.last_booked ? j.last_booked.slice(0, 10) : null;
+    const days = lb ? Math.floor((Date.parse(j.today) - Date.parse(lb)) / 86400000) : null;
+    $('#paceNote').innerHTML = `値下げのマスの色は予約の入り具合（同じエリア・同じ部屋数の施設の中央値と比べて <span class="lv green">緑</span> 85%以上・<span class="lv yellow">黄</span> 50〜85%・<span class="lv red">赤</span> 50%未満。仲間が3施設未満ならエリア全体と比べる）。`
+      + (lb ? `<span class="${days > 7 ? 'stale' : ''}">予約データは ${lb.replace(/-/g, '/')} の予約まで${days > 7 ? `（${days}日前で止まっています。最近の予約が入っていないので、近い段階ほど実際より低く出ます）` : ''}。</span>` : '');
+    renderList();
+  } catch (e) { $('#paceNote').textContent = '予約の入り具合を読めませんでした: ' + e.message; }
+}
+const STAGE_OF = { lt_down_30: 's30', lt_down_90: 's90', lt_down_180: 's180' };
+function paceAttr(f, k) {
+  const r = S.pace[f.id]?.[STAGE_OF[k]];
+  if (!r || !r.level) return '';
+  const pc = (x) => x == null ? '-' : Math.round(Number(x) * 100) + '%';
+  return ` lv-${r.level}" title="予約 ${r.booked}/${r.avail}泊（${pc(r.occ)}）・比べた相手の中央値 ${pc(r.peer_occ)}（${r.peer_n}施設）`;
+}
+function paceLine(f) {
+  const p = S.pace[f.id]; if (!p) return '';
+  const pc = (x) => x == null ? '-' : Math.round(Number(x) * 100) + '%';
+  const one = (st, label) => { const r = p[st]; if (!r) return ''; return `<span class="lv ${r.level || ''}">${label}: 予約 ${pc(r.occ)}（相手 ${pc(r.peer_occ)}）</span>`; };
+  return `<div class="meta">予約の入り具合 ${one('s30', '30日前〜当日')} ${one('s90', '90〜31日前')} ${one('s180', '180〜91日前')}</div>`;
 }
 function renderLastExport(e) {
   const el = $('#lastExport');
@@ -264,7 +295,7 @@ function renderList() {
       <td>${esc(f.claude_id)}</td><td>${esc(f.area_group)}</td><td>${esc(f.ward)}</td><td>${esc(f.br_cat)}</td>
       <td>${f.csv_on ? '<span class="badge on">出す</span>' : ''}</td>
       <td class="num">${yen(f.base_price)}${ratio(f)}</td><td class="num pc" data-k="holiday_pct">${pct(f, 'holiday_pct', 1)}</td>
-      <td class="num pc" data-k="lt_down_180">${pct(f, 'lt_down_180', -1)}</td><td class="num pc" data-k="lt_down_90">${pct(f, 'lt_down_90', -1)}</td><td class="num pc" data-k="lt_down_30">${pct(f, 'lt_down_30', -1)}</td>
+      <td class="num pc${paceAttr(f, 'lt_down_180')}" data-k="lt_down_180">${pct(f, 'lt_down_180', -1)}</td><td class="num pc${paceAttr(f, 'lt_down_90')}" data-k="lt_down_90">${pct(f, 'lt_down_90', -1)}</td><td class="num pc${paceAttr(f, 'lt_down_30')}" data-k="lt_down_30">${pct(f, 'lt_down_30', -1)}</td>
       <td class="num">${yen(f.avg_price)}</td><td class="num">${yen(f.p75_price)}</td>
       <td>${busyText(f.busy) ? `<span class="badge busy">${busyText(f.busy)}</span>` : ''}</td>
       <td class="num">${f.plans || ''}</td>
@@ -319,6 +350,7 @@ function renderDetail() {
   const ph = (k) => `既定 ${d[k]}%`;
   $('#detail').innerHTML = `
     <div class="dhead"><h2>${esc(f.name)}</h2><button id="closeDetail" title="閉じて一覧に戻る（Esc）">× 閉じる</button></div>
+    ${paceLine(f)}
     <div class="meta">${esc(f.claude_id)} ・ ${esc(f.area_group)} ・ ${esc(f.ward)} ・ ${esc(f.br_cat)} ・ 料金プラン ${f.plans} 件
       ${f.ref_month ? ` ・ 市場の目安（${esc(f.ref_month)}）平均 ${yen(f.avg_price)} 円 / p75 ${yen(f.p75_price)} 円` : ''}</div>
     <div class="cols">
