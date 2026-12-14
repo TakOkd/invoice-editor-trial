@@ -166,9 +166,9 @@
     <input type="email" id="loginEmail" placeholder="メールアドレス" autocomplete="username" required>
     <input type="password" id="loginPassword" placeholder="パスワード" autocomplete="current-password">
     <button class="primary" id="passwordLogin">ログイン</button>
-    <span class="note">パスワードが無い人は、メールでログイン用のリンクとコードを受け取れます。</span>
+    <span class="note">パスワードが無い人は、メールでログイン用のリンクを受け取れます（このブラウザで開いてください）。</span>
     <button id="sendLink">メールを送る</button>
-    <input id="loginCode" placeholder="メールに届いたコード（リンクを押した場合は不要）" inputmode="numeric" style="display:none">
+    <input id="loginCode" placeholder="メールに届いた6桁のコード（リンクを押した場合は不要）" inputmode="numeric" style="display:none">
     <button id="verifyCode" style="display:none">コードでログイン</button>
     <span class="note" id="loginMsg"></span>
   </form>
@@ -233,12 +233,11 @@ $('#sendLink').onclick = async () => {
   $('#sendLink').disabled = true;
   const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
   $('#sendLink').disabled = false;
-  // 送信の上限（1 時間 30 通・同じ人へは 60 秒に 1 通）を超えると 429 over_email_send_rate_limit
-  if (error && (error.status === 429 || /rate limit/i.test(error.message))) { $('#loginMsg').textContent = 'メールを続けて送りすぎました。1 分ほど待ってからもう一度送ってください（届いているメールがあれば、そのリンクかコードを使えます）。'; return; }
+  // Supabase 標準のメール送信は 1 時間に送れる通数が少ない（超えると 429 over_email_send_rate_limit）
+  if (error && (error.status === 429 || /rate limit/i.test(error.message))) { $('#loginMsg').textContent = 'メールを送れる回数の上限に達しました（1 時間に数通まで）。1 時間ほど待ってからもう一度送ってください。いったんログインできたこのブラウザなら、次からはメールなしで開けます。'; return; }
   if (error) { $('#loginMsg').textContent = '送れませんでした: ' + error.message; return; }
-  // メールは独自 SMTP（2026-12-14 設定）で送り、文面にリンクとコード（{{ .Token }}）の両方を載せている
-  $('#loginCode').style.display = ''; $('#verifyCode').style.display = '';
-  $('#loginMsg').textContent = 'メールを送りました。届いたメール「【OKAGE】ログイン用のリンクとコード」の「ログインする」を押すか、メールのコードを上の欄に入れて「コードでログイン」を押してください。リンクとコードは 1 回だけ使えます。';
+  // メールの文面は Supabase の既定（リンクだけ。コードは載らない）。文面を変えるには独自の SMTP が要る
+  $('#loginMsg').textContent = 'メールを送りました。届いたメール「Your sign-in link」の「Sign in」を押すと、この画面に戻ってログインします。リンクは 1 回だけ使えて、すぐに切れます。';
 };
 $('#verifyCode').onclick = async () => {
   const { error } = await sb.auth.verifyOtp({ email: $('#loginEmail').value.trim().toLowerCase(), token: $('#loginCode').value.trim(), type: 'email' });
