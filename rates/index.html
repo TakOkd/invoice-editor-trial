@@ -103,7 +103,7 @@
   <a href="../">運営明細・請求書管理システム</a>
   <a href="./" class="on">料金表</a>
   <a href="../#fac">マスター</a>
-  <a id="reportLink" href="https://drive.google.com/drive/folders/1K3I-vkGdA5jCp62jEyx8QGM8bPFMjFTf" target="_blank" rel="noopener" title="今は Google ドライブの「マーケットレポート」フォルダ（Google スライド）が開きます">マーケティングレポート ↗</a>
+  <a id="reportLink" href="../report/">マーケティングレポート</a>
 </nav>
 <div class="wrap">
   <div class="filter">
@@ -225,7 +225,6 @@ async function loadList(keepSel = true) {
   const j = await call('/api/list');
   S.list = j.facilities; S.defaults = j.defaults;
   renderLastExport(j.last_export);
-  if (S.defaults.report_url) $('#reportLink').href = S.defaults.report_url;
   const areas = [...new Set(S.list.map((f) => f.area_group).filter(Boolean))];
   const cur = $('#area').value;
   $('#area').innerHTML = '<option value="">エリア: すべて</option>' + areas.map((a) => `<option ${a === cur ? 'selected' : ''}>${esc(a)}</option>`).join('');

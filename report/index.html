@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>マーケティングレポート — 運営明細・請求書管理システム</title>
+<style>
+  :root { --line: #d9dde3; --muted: #6b7280; --warn: #b45309; --bad: #b91c1c; --accent: #1d4ed8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.5 -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif; color: #111827; background: #f6f7f9; }
+  header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 3; }
+  header h1 { font-size: 15px; margin: 0 12px 0 0; }
+  header .who { margin-left: auto; color: var(--muted); }
+  button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  input, select { font: inherit; }
+  .note { color: var(--muted); font-size: 12px; }
+  .warn { color: var(--bad); }
+  #appArea { display: flex; gap: 2px; padding: 0 12px; background: #eef1f5; border-bottom: 1px solid var(--line); }
+  #appArea button, #appArea a { border: 0; border-radius: 0; background: none; padding: 7px 14px; font-size: 13px; color: inherit; text-decoration: none; }
+  #appArea .on { box-shadow: inset 0 -2px var(--accent); font-weight: 600; background: #fff; }
+  .wrap { padding: 12px 16px 60px; max-width: 1280px; }
+  .filter { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .slide { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; margin-bottom: 14px; }
+  .slide h2 { font-size: 17px; margin: 0 0 2px; }
+  .slide .sub { color: var(--muted); margin-bottom: 10px; }
+  .slide .src { color: var(--muted); font-size: 11px; margin-top: 8px; border-top: 1px dashed #eef0f3; padding-top: 6px; }
+  .cover { padding: 36px 28px; }
+  .cover .big { font-size: 26px; font-weight: 700; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border-bottom: 1px solid #eef0f3; padding: 4px 8px; text-align: left; }
+  th { background: #f3f4f6; font-size: 12px; white-space: nowrap; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .chart { position: relative; height: 340px; }
+  .chart.small { height: 300px; }
+  .points { display: grid; gap: 10px; }
+  .points .pt { border-left: 3px solid var(--accent); padding: 4px 10px; background: #f8fafc; }
+  .points .pt b { display: block; }
+  .kv { display: grid; grid-template-columns: 160px 1fr; gap: 4px 12px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+  #toast { position: fixed; right: 16px; top: 60px; background: #111827; color: #fff; padding: 8px 12px; border-radius: 6px; display: none; z-index: 5; max-width: 420px; }
+  #login { position: fixed; inset: 0; background: rgba(246,247,249,.96); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #login.show { display: flex; }
+  #login form { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 24px 28px; width: 380px; display: grid; gap: 10px; }
+  #login input { padding: 6px 8px; }
+  @media print { header, #appArea, .filter, #toast { display: none !important; } .slide { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>運営明細・請求書管理システム <span class="note">試用版</span></h1>
+  <button id="pptBtn" class="primary" disabled title="いま表示しているレポートを PowerPoint（.pptx）で保存します。グラフは PowerPoint で編集できる形で入ります">PPT で保存</button>
+  <button id="printBtn" disabled>印刷・PDF</button>
+  <span class="note" id="dataNote"></span>
+  <span class="who" id="who"></span>
+  <button id="logout" style="display:none">ログアウト</button>
+</header>
+<!-- 上のメニューは請求書の画面（../index.html の nav#area）・料金表（../rates/ の #appArea）と同じ作り。並び・見た目を変えるときはそろえる -->
+<nav id="appArea">
+  <a href="../">運営明細・請求書管理システム</a>
+  <a href="../rates/">料金表</a>
+  <a href="../#fac">マスター</a>
+  <a href="./" class="on">マーケティングレポート</a>
+</nav>
+<div class="wrap">
+  <div class="filter">
+    <select id="group"><option value="">エリアを選ぶ</option></select>
+    <select id="cat"></select>
+    <label>対象月 <input type="month" id="ym"></label>
+    <button id="show" class="primary">表示</button>
+    <span class="note">集計期間は対象月までの最長12か月（区分の施設に初めて泊まりがあった月から）。予約は「マスター → 売上マスター → 予約CSVの取込」で入れたもの、市場は AirROI です。</span>
+  </div>
+  <div id="report"><div class="empty">エリアと区分と対象月を選んで「表示」を押してください。</div></div>
+</div>
+<div id="toast"></div>
+<div id="login">
+  <form onsubmit="return false">
+    <b>マーケティングレポート — ログイン</b>
+    <input type="email" id="loginEmail" placeholder="メールアドレス" autocomplete="username" required>
+    <input type="password" id="loginPassword" placeholder="パスワード" autocomplete="current-password">
+    <button class="primary" id="passwordLogin">ログイン</button>
+    <span class="note">運営明細・請求書管理システムと同じアカウントです。パスワードが無い人は、メールでログイン用のリンクとコードを受け取れます。</span>
+    <button id="sendLink">メールを送る</button>
+    <input id="loginCode" placeholder="メールに届いた6桁のコード" inputmode="numeric" style="display:none">
+    <button id="verifyCode" style="display:none">コードでログイン</button>
+    <span class="note" id="loginMsg"></span>
+  </form>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+<script type="module">
+// マーケティングレポート（2026-12-14〜。GAS の Google スライド版を置き換える）。
+// データは Edge Function rates-editor の /api/report（材料だけ返す）。集計はここでする。
+// 定義は GAS（Group.gs / GroupReport.gs / Insights.gs）と同じ:
+//   稼働可能日 = 各室の最初のチェックイン日以降の暦日 / 稼働率 = 泊数 ÷ 稼働可能日 / ADR = 泊の単価合計 ÷ 泊数（単価 = 販売 ÷ 泊数）
+//   市場 = エリア内の全区・区分内の全寝室数を掲載数で加重平均（AirROI は 区 × 寝室数ちょうど でしか取れない）
+const SUPABASE_URL = 'https://ehevchnnbschvgraxitn.supabase.co';
+const PUBLISHABLE_KEY = 'sb_publishable_VeKYS5gkeiZ0e1zfwA2zDw_wvxwV4sa';
+const FN = SUPABASE_URL + '/functions/v1/rates-editor';
+const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+const sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const yen = (n) => (n == null || !isFinite(n) ? '—' : '¥' + Math.round(n).toLocaleString('ja-JP'));
+const pct = (v, d = 1) => (v == null || !isFinite(v) ? '—' : (v * 100).toFixed(d) + '%');
+const pint = (v) => (v == null || !isFinite(v) ? '—' : Math.round(v * 100) + '%');
+const signed = (v) => (v >= 0 ? '+' : '') + Math.round(v * 100) + '%';
+function toast(msg, ms = 3500) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = 'none'), ms); }
+
+async function call(path) {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) { showLogin(); throw new Error('ログインしてください'); }
+  const r = await fetch(FN + path, { headers: { Authorization: 'Bearer ' + data.session.access_token, apikey: PUBLISHABLE_KEY } });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLogin(j.error); throw new Error(j.error || 'ログインしてください'); }
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+
+// ── 日付 ──
+const DAY = 864e5;
+const dnum = (s) => Date.parse(String(s).slice(0, 10) + 'T00:00:00Z') / DAY;   // 1970-01-01 からの日数
+const dstr = (n) => new Date(n * DAY).toISOString().slice(0, 10);
+const ymOf = (n) => dstr(n).slice(0, 7);
+const ymAdd = (ym, k) => { const [y, m] = ym.split('-').map(Number); const t = y * 12 + (m - 1) + k; return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0'); };
+const ymFirst = (ym) => dnum(ym + '-01');
+const ymLast = (ym) => dnum(ymAdd(ym, 1) + '-01') - 1;
+const jaYm = (ym) => ym.slice(0, 4) + '年' + Number(ym.slice(5)) + '月';
+const todayJst = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+
+// ── 国籍を地域に（Region.gs と同じ区分・順・色） ──
+const NAT_UNKNOWN = '国籍不明', NAT_OTHER = 'その他';
+const NAT_REGIONS = [['日本', '70ad47'], ['アメリカ', '5b9bd5'], ['中国', 'c65911'], ['オセアニア', 'f6c3ff'], ['東南アジア', 'ffc000'], ['欧州', '0ccfe4'],
+  ['韓国', '063688'], ['香港', '975ccb'], ['台湾', 'ffff00'], ['中南米', '0a5c13'], ['北米', 'd0cece'], ['アフリカ', '66ff33'], ['中東', 'ff0000'],
+  ['東アジア', 'fcfcc8'], ['南アジア', 'bf8f00'], [NAT_OTHER, '9aa0a6'], [NAT_UNKNOWN, 'caf9cf']];
+const NAT_OF = (() => {
+  const m = {}; const put = (r, a) => a.forEach((n) => (m[n.toLowerCase()] = r));
+  put('日本', ['Japan']);
+  put('アメリカ', ['United States of America', 'United States', 'USA', 'US', 'Puerto Rico', 'Guam']);
+  put('中国', ['China', "China, People's Republic of"]);
+  put('韓国', ['South Korea', 'Korea, Republic of', 'Korea (Republic of)', 'Republic of Korea', 'Korea']);
+  put('香港', ['Hong Kong', 'Hong Kong SAR, China', 'Hong Kong SAR']);
+  put('台湾', ['Taiwan', 'Taiwan, Province of China', 'Taiwan (Province of China)']);
+  put('東アジア', ['Macao', 'Macau', 'Macao SAR, China', 'Mongolia']);
+  put('オセアニア', ['Australia', 'New Zealand', 'Cocos (Keeling) Islands', 'New Caledonia', 'French Polynesia', 'Fiji', 'Papua New Guinea', 'Samoa', 'Tonga', 'Vanuatu', 'Palau', 'Cook Islands']);
+  put('東南アジア', ['Cambodia', 'Indonesia', 'Malaysia', 'Philippines', 'Singapore', 'Thailand', 'Viet Nam', 'Vietnam', 'Myanmar', "Lao People's Democratic Republic", 'Laos', 'Brunei Darussalam', 'Brunei', 'Timor-Leste']);
+  put('南アジア', ['India', 'Pakistan', 'Bangladesh', 'Sri Lanka', 'Nepal', 'Bhutan', 'Maldives']);
+  put('欧州', ['Austria', 'France', 'Germany', 'Greece', 'Ireland', 'Italy', 'Netherlands', 'Malta', 'Poland', 'Portugal', 'Slovenia', 'Spain', 'Sweden', 'Switzerland',
+    'United Kingdom of Great Britain and Northern Ireland', 'United Kingdom', 'England, United Kingdom', 'Iceland', 'Belgium', 'Romania', 'Norway', 'Denmark',
+    'Czech Republic', 'Czechia', 'Russian Federation', 'Russia', 'Finland', 'Lithuania', 'Luxembourg', 'Hungary', 'Slovakia', 'Croatia', 'Serbia', 'Bulgaria',
+    'Ukraine', 'Estonia', 'Latvia', 'Cyprus', 'Monaco', 'Liechtenstein', 'Andorra', 'Belarus', 'Bosnia and Herzegovina', 'Montenegro', 'North Macedonia', 'Albania',
+    'Moldova', 'Moldova, Republic of', 'Georgia', 'Armenia', 'Azerbaijan', 'San Marino', 'Holy See']);
+  put('アフリカ', ['Mauritius', 'South Africa', 'Western Sahara', 'Kenya', 'Egypt', 'Morocco', 'Nigeria', 'Ghana', 'Ethiopia', 'Tanzania', 'Tanzania, United Republic of',
+    'Uganda', 'Algeria', 'Tunisia', 'Senegal', "Côte d'Ivoire", 'Cameroon', 'Zimbabwe', 'Zambia', 'Rwanda', 'Madagascar', 'Botswana', 'Namibia']);
+  put('中東', ['Kuwait', 'Qatar', 'Saudi Arabia', 'United Arab Emirates', 'Israel', 'Iran (Islamic Republic of)', 'Iran', 'Oman', 'Turkey', 'Türkiye', 'Turkiye', 'Bahrain',
+    'Jordan', 'Lebanon', 'Iraq', 'Syria', 'Syrian Arab Republic', 'Yemen', 'Palestine', 'Palestine, State of']);
+  put('中南米', ['Brazil', 'Argentina', 'Mexico', 'Colombia', 'Chile', 'Peru', 'Ecuador', 'Venezuela', 'Venezuela (Bolivarian Republic of)', 'Bolivia',
+    'Bolivia (Plurinational State of)', 'Uruguay', 'Paraguay', 'Costa Rica', 'Panama', 'Guatemala', 'Honduras', 'El Salvador', 'Nicaragua', 'Cuba',
+    'Dominican Republic', 'Jamaica', 'Trinidad and Tobago', 'Bahamas', 'Barbados', 'Belize', 'Aruba', 'Curaçao', 'Haiti']);
+  put('北米', ['Canada', 'Greenland', 'Bermuda']);
+  return m;
+})();
+const natRegion = (raw) => { const s = String(raw ?? '').trim(); if (!s || /^(不明|unknown|-)$/i.test(s)) return NAT_UNKNOWN; return NAT_OF[s.toLowerCase()] || (s === '日本' ? '日本' : NAT_OTHER); };
+const LANG_OF = { '日本': '日本語', '中国': '中国語（簡体字）', '台湾': '中国語（繁体字）', '香港': '中国語（繁体字）', '韓国': '韓国語' };
+
+// 施設の色（グラフ）
+const PALETTE = ['1d4ed8', 'dc2626', '059669', 'd97706', '7c3aed', 'db2777', '0891b2', '65a30d', 'ea580c', '4f46e5', 'be123c', '0d9488', 'a16207', '9333ea', '2563eb', '16a34a'];
+const BR_NUMS = (cat) => { const m = String(cat).match(/^(\d+)BR(\+)?$/); if (!m) return []; const n = +m[1]; return m[2] ? Array.from({ length: 16 }, (_, i) => n + i) : [n]; };
+
+// ── 集計 ──
+function aggregate(raw, ym) {
+  const fac = raw.facilities.map((f, i) => ({ ...f, color: PALETTE[i % PALETTE.length] }));
+  const byCid = new Map(fac.map((f) => [f.claude_id, f]));
+  const res = raw.reservations.map(([cid, ci, co, gross, nat, ch, booked, guests]) => {
+    const a = dnum(ci), b = dnum(co), n = b - a;
+    return { f: byCid.get(cid), ci: a, co: b, n, rate: Number(gross || 0) / n, nat: natRegion(nat), ch: String(ch || '不明'), lt: booked ? a - dnum(booked) : null, guests };
+  }).filter((r) => r.f && r.n > 0);
+  for (const f of fac) f.start = Math.min(...res.filter((r) => r.f === f).map((r) => r.ci), Infinity);
+  const endDay = ymLast(ym);
+  // 集計開始: 区分の施設に初めて泊まりがあった月。ただし対象月までの12か月より前は見ない
+  const first = Math.min(...fac.map((f) => f.start));
+  if (!isFinite(first) || first > endDay) return { empty: true };
+  let startYm = ymOf(first); const min12 = ymAdd(ym, -11); if (startYm < min12) startYm = min12;
+  const months = []; for (let m = startYm; m <= ym; m = ymAdd(m, 1)) months.push(m);
+  const startDay = ymFirst(startYm);
+  // 泊に分ける
+  const nights = [];
+  for (const r of res) for (let d = r.ci; d < r.co; d++) if (d >= startDay && d <= endDay) nights.push({ r, d, ym: ymOf(d) });
+  // 施設 × 月
+  for (const f of fac) {
+    f.m = months.map((m) => {
+      const a = Math.max(ymFirst(m), f.start), b = ymLast(m);
+      return { ym: m, avail: isFinite(a) && a <= b ? b - a + 1 : 0, nights: 0, rev: 0 };
+    });
+  }
+  const mi = new Map(months.map((m, i) => [m, i]));
+  for (const x of nights) { const c = x.r.f.m[mi.get(x.ym)]; c.nights++; c.rev += x.r.rate; }
+  for (const f of fac) {
+    const t = f.m.reduce((s, c) => ({ avail: s.avail + c.avail, nights: s.nights + c.nights, rev: s.rev + c.rev }), { avail: 0, nights: 0, rev: 0 });
+    Object.assign(f, { avail: t.avail, nights: t.nights, rev: t.rev, occ: t.avail ? t.nights / t.avail : null, adr: t.nights ? t.rev / t.nights : null, revpar: t.avail ? t.rev / t.avail : null });
+  }
+  // 市場（掲載数の加重平均）
+  const market = (brs) => months.map((m) => {
+    const rows = raw.market.filter((r) => r[0] === m && brs.includes(Number(r[2])) && Number(r[9]) > 0);
+    const w = (k) => { const ok = rows.filter((r) => r[k] != null); const s = ok.reduce((a, r) => a + Number(r[9]), 0); return s ? ok.reduce((a, r) => a + Number(r[k]) * Number(r[9]), 0) / s : null; };
+    return { ym: m, adr: w(3), adr75: w(4), occ: w(5), occ75: w(6), revpar: w(7), revpar75: w(8), lead: w(10), listings: rows.reduce((a, r) => a + Number(r[9]), 0) };
+  });
+  // 区分（BR）ごと。エリア全体なら区分ごとに節を分ける
+  const cats = [...new Set(fac.map((f) => f.br_cat))].sort();
+  const sections = cats.map((cat) => {
+    const fs = fac.filter((f) => f.br_cat === cat).sort((a, b) => (b.adr ?? -1) - (a.adr ?? -1));
+    const ids = new Set(fs);
+    const rs = res.filter((r) => ids.has(r.f) && r.ci >= startDay && r.ci <= endDay);
+    const sum = (k) => fs.reduce((s, f) => s + (f[k] || 0), 0);
+    const monthly = months.map((m, i) => {
+      const a = fs.reduce((s, f) => s + f.m[i].avail, 0), n = fs.reduce((s, f) => s + f.m[i].nights, 0), v = fs.reduce((s, f) => s + f.m[i].rev, 0);
+      return { ym: m, avail: a, nights: n, rev: v, occ: a ? n / a : null, adr: n ? v / n : null, revpar: a ? v / a : null };
+    });
+    const T = { avail: sum('avail'), nights: sum('nights'), rev: sum('rev') };
+    T.occ = T.avail ? T.nights / T.avail : null; T.adr = T.nights ? T.rev / T.nights : null; T.revpar = T.avail ? T.rev / T.avail : null;
+    return { cat, fs, rs, monthly, T, mk: market(BR_NUMS(cat)) };
+  });
+  // 国籍（泊数・宿泊月）と流入経路（予約数・チェックイン月）はレポート全体で見る（区分ごとだと母数が小さい）
+  const nat = months.map(() => ({})), natT = {};
+  for (const x of nights) { const k = x.r.nat; nat[mi.get(x.ym)][k] = (nat[mi.get(x.ym)][k] || 0) + 1; natT[k] = (natT[k] || 0) + 1; }
+  const ch = months.map(() => ({})), chT = {};
+  for (const r of res) { if (r.ci < startDay || r.ci > endDay) continue; const i = mi.get(ymOf(r.ci)); ch[i][r.ch] = (ch[i][r.ch] || 0) + 1; chT[r.ch] = (chT[r.ch] || 0) + 1; }
+  return { empty: false, fac, months, startYm, ym, sections, nat, natT, ch, chT, nNights: nights.length };
+}
+
+// リードタイムの帯（料金表の段階的な値下げと同じ切り方）
+const LT_BANDS = [['91日以上前', 91, 1e9], ['31〜90日前', 31, 90], ['30日前〜当日', 0, 30]];
+function ltStats(rs) {
+  const ok = rs.filter((r) => r.lt != null && r.lt >= 0);
+  const n = ok.length; if (!n) return { n: 0 };
+  const sorted = ok.map((r) => r.lt).sort((a, b) => a - b);
+  const bands = LT_BANDS.map(([label, lo, hi]) => {
+    const b = ok.filter((r) => r.lt >= lo && r.lt <= hi); const nn = b.reduce((s, r) => s + r.n, 0);
+    return { label, count: b.length, share: b.length / n, adr: nn ? b.reduce((s, r) => s + r.rate * r.n, 0) / nn : null };
+  });
+  return { n, p50: sorted[Math.floor(n / 2)], bands };
+}
+// 休前日（金・土チェックイン）と平日の1泊平均
+function weekendStats(rs) {
+  const wk = rs.filter((r) => { const w = new Date(r.ci * DAY).getUTCDay(); return w === 5 || w === 6; });
+  const wd = rs.filter((r) => !wk.includes(r));
+  const avg = (a) => { const nn = a.reduce((s, r) => s + r.n, 0); return nn ? a.reduce((s, r) => s + r.rate * r.n, 0) / nn : null; };
+  return { wk: avg(wk), wd: avg(wd), nwk: wk.length, nwd: wd.length };
+}
+
+// ── 文言（データから作る。GAS の Insights.gs の考え方に合わせ、値付けは今の決め方＝料金表の段階的な値下げに合わせた） ──
+function natTexts(A) {
+  const out = []; const i = A.months.length - 1; const cur = A.nat[i] || {};
+  const known = (m) => Object.entries(m).filter(([k]) => k !== NAT_UNKNOWN);
+  const curKnown = known(cur), curTot = curKnown.reduce((s, [, v]) => s + v, 0);
+  const allKnown = known(A.natT), allTot = allKnown.reduce((s, [, v]) => s + v, 0);
+  const unk = (A.natT[NAT_UNKNOWN] || 0) / (A.nNights || 1);
+  if (curTot) {
+    const top = curKnown.sort((a, b) => b[1] - a[1]);
+    out.push({ h: `${jaYm(A.ym)}は ${top[0][0]} が最多`, b: `泊数の内訳は ${top.slice(0, 4).map(([k, v]) => k + ' ' + pint(v / curTot)).join('・')}（国籍が分かる泊数に占める割合。不明は全体の ${pint(unk)}）。` });
+    const diffs = allKnown.map(([k, v]) => [k, (cur[k] || 0) / curTot - v / allTot, (cur[k] || 0) / curTot, v / allTot]).sort((a, b) => b[1] - a[1]);
+    const up = diffs[0], down = diffs[diffs.length - 1];
+    if (up && up[1] > 0.05) out.push({ h: `${up[0]} が期間平均より増えた`, b: `${up[0]} は当月 ${pint(up[2])}（期間累計 ${pint(up[3])}）` + (down && down[1] < -0.05 ? `、${down[0]} は ${pint(down[2])}（同 ${pint(down[3])}）` : '') + '。季節で客層が入れ替わるので、掲載文と写真の訴求先を月ごとに見直す。' });
+  } else out.push({ h: `${jaYm(A.ym)}は国籍の分かる泊がありません`, b: '' });
+  if (allTot) {
+    const top2 = allKnown.sort((a, b) => b[1] - a[1]).slice(0, 2);
+    const s = top2.reduce((a, [, v]) => a + v, 0) / allTot;
+    const langs = [...new Set(top2.map(([k]) => LANG_OF[k] || '英語'))];
+    out.push({ h: '応対言語の目安', b: `上位2地域（${top2.map(([k]) => k).join('・')}）で国籍が分かる泊数の ${pint(s)}。掲載文と案内は ${langs.join('と')} を基準に置く。` });
+  }
+  return out;
+}
+function chTexts(A) {
+  const out = []; const tot = Object.values(A.chT).reduce((a, b) => a + b, 0); if (!tot) return out;
+  const top = Object.entries(A.chT).sort((a, b) => b[1] - a[1]);
+  const share = top[0][1] / tot;
+  if (share >= 0.7) out.push({ h: `予約の ${pint(share)} が ${top[0][0]}`, b: `露出が ${top[0][0]} の検索順位でほぼ決まり、空室を別のサイトで埋める手が使いにくい。2本目の流入（${top[1] ? top[1][0] : 'Booking.com'} など）を育てる余地がある。` });
+  else out.push({ h: `流入は ${top.slice(0, 3).map(([k, v]) => k + ' ' + pint(v / tot)).join('・')}`, b: '1サイトに偏っていない。サイトごとの単価の差を見て、どこに在庫を寄せるかを決める。' });
+  const cur = A.ch[A.months.length - 1] || {}; const ct = Object.values(cur).reduce((a, b) => a + b, 0);
+  if (ct) {
+    const c = Object.entries(cur).sort((a, b) => b[1] - a[1]);
+    const moved = Math.abs((cur[top[0][0]] || 0) / ct - share) > 0.1;
+    out.push({ h: `${jaYm(A.ym)}は ${c.slice(0, 3).map(([k, v]) => k + ' ' + pint(v / ct)).join('・')}`, b: moved ? `期間平均（${top[0][0]} ${pint(share)}）から構成が動いた（当月 ${ct}件）。` : `サイトの構成は期間平均とほぼ同じ（当月 ${ct}件）。` });
+  }
+  return out;
+}
+function sectionTexts(S, A, D) {
+  const out = []; const i = A.months.length - 1; const cur = S.monthly[i], mk = S.mk[i];
+  if (mk && mk.adr && cur.adr) {
+    const g = cur.adr / mk.adr - 1;
+    out.push({ h: g < -0.1 ? '単価: 市場より低い' : g > 0.1 ? '単価: 市場より高い' : '単価: 市場並み', tag: `当月 ADR ${yen(cur.adr)}（市場平均 ${yen(mk.adr)}・${signed(g)}）`,
+      b: g < -0.1 ? '稼働が取れているなら基本料金を上げる余地がある。稼働も低いなら写真・掲載文・レビューの差を先に見る。'
+        : g > 0.1 ? `市場の上位25%（${yen(mk.adr75)}）との位置を見る。稼働が市場より低いなら、上げすぎていないかを確かめる。` : '単価は市場に沿っている。差は稼働で出ているかを下の収益力で見る。' });
+  } else out.push({ h: '単価: 市場と比べられない', tag: '市場データなし', b: `${jaYm(A.ym)}の市場データが無く、市場平均の ADR を出せない（当月 ADR ${yen(cur.adr)}）。` });
+  if (mk && mk.revpar && cur.revpar) {
+    const g = cur.revpar / mk.revpar - 1;
+    out.push({ h: g < -0.1 ? '収益力: 市場より低い' : g > 0.1 ? '収益力: 市場より高い' : '収益力: 市場並み', tag: `RevPAR ${yen(cur.revpar)}（市場 ${yen(mk.revpar)}・${signed(g)}）`,
+      b: `自社は稼働 ${pct(cur.occ)} × ADR ${yen(cur.adr)}。AirROI の稼働率はブロック日を分母から除く定義で、当社とは揃わないので水準より向きを見る。` });
+  }
+  const lt = ltStats(S.rs);
+  if (lt.n >= 10) {
+    const late = lt.bands[2], mid = lt.bands[1], early = lt.bands[0];
+    const parts = lt.bands.map((b) => `${b.label} ${pint(b.share)}（${yen(b.adr)}）`).join('・');
+    let msg = `予約の入り方は ${parts}。中央値 ${lt.p50}日前 / ${lt.n}件。`;
+    if (late.adr && early.adr) {
+      const g = late.adr / early.adr - 1;
+      msg += ` 30日前〜当日の1泊平均は91日以上前の ${signed(g)}。` + (late.share < 0.25 ? '直前の予約が少ないので、30日前〜当日の値下げを深くしても埋まる量は限られる。' : '直前の予約が多いので、30日前〜当日の値下げで埋める効果が見込める。');
+    }
+    const avg = (k, d) => { const v = S.fs.map((f) => f[k] ?? d); return Math.round(v.reduce((a, b) => a + Number(b), 0) / (v.length || 1)); };
+    out.push({ h: '段階的な値下げ（料金表）', tag: `今の設定 平均 ${avg('lt_down_180', D.lt_down_180)}% / ${avg('lt_down_90', D.lt_down_90)}% / ${avg('lt_down_30', D.lt_down_30)}%（180〜91 / 90〜31 / 30〜当日）`, b: msg + '（季節の差が混ざるので目安として見る）' });
+  } else out.push({ h: '段階的な値下げ（料金表）', tag: 'データ不足', b: `リードタイムが取れた予約が ${lt.n || 0}件しかなく、読み取れない。10件以上で出す。` });
+  const we = weekendStats(S.rs);
+  if (we.wk && we.wd) {
+    const g = we.wk / we.wd - 1; const hp = Math.round(S.fs.reduce((a, f) => a + Number(f.holiday_pct ?? D.holiday_pct), 0) / (S.fs.length || 1));
+    out.push({ h: '休前日の上乗せ', tag: `実績 ${signed(g)}（料金表 +${hp}%）`,
+      b: `休前日（金・土チェックイン）の1泊平均 ${yen(we.wk)} は平日 ${yen(we.wd)} の ${signed(g)}。` + (g < hp / 100 / 2 ? `料金表の +${hp}% ほど取れていない。AirHost に料金表が取り込まれているか確認する。` : '料金表の上乗せはおおむね効いている。') + '（連泊が平日と休前日をまたぐため、差は小さく出る）' });
+  }
+  return out;
+}
+
+// ── 表示 ──
+const S = { segs: [], raw: null, A: null, charts: [] };
+async function start() {
+  try {
+    const me = await call('/api/whoami');
+    $('#who').textContent = me.email; $('#logout').style.display = '';
+    S.segs = await call('/api/report-segments');
+    $('#group').innerHTML = '<option value="">エリアを選ぶ</option>' + S.segs.map((g) => `<option>${esc(g.group)}</option>`).join('');
+    const p = new URLSearchParams(location.hash.slice(1));
+    $('#ym').value = p.get('ym') || ymAdd(todayJst().slice(0, 7), -1);
+    if (p.get('group')) { $('#group').value = p.get('group'); fillCats(); $('#cat').value = p.get('cat') || ''; show(); }
+  } catch (e) { toast(e.message); }
+}
+function fillCats() {
+  const g = S.segs.find((x) => x.group === $('#group').value);
+  $('#cat').innerHTML = !g ? '' : `<option value="">エリア全体（${g.cats.reduce((a, c) => a + c.rooms, 0)}室）</option>` + g.cats.map((c) => `<option value="${esc(c.cat)}">${esc(c.cat)}（${c.rooms}室）</option>`).join('');
+}
+$('#group').onchange = fillCats;
+$('#show').onclick = show;
+
+async function show() {
+  const group = $('#group').value, cat = $('#cat').value, ym = $('#ym').value;
+  if (!group || !ym) { toast('エリアと対象月を選んでください'); return; }
+  location.hash = new URLSearchParams({ group, cat, ym }).toString();
+  $('#report').innerHTML = '<div class="empty">読み込んでいます…</div>';
+  $('#pptBtn').disabled = $('#printBtn').disabled = true;
+  try {
+    S.raw = await call('/api/report?' + new URLSearchParams(cat ? { group, cat } : { group }));
+    S.A = aggregate(S.raw, ym);
+    render();
+  } catch (e) { $('#report').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+function title() { const r = S.raw; return `${r.group}${r.cat ? '　／　' + r.cat : '　エリア全体'}`; }
+function sourceLine() { const A = S.A; return `出所: AirHost 予約データ（${A.startYm}〜${A.ym}・キャンセルを除く）／施設マスタ／AirROI　※ 稼働率は各室の初回チェックイン日以降を分母とする`; }
+
+function render() {
+  S.charts.forEach((c) => c.destroy()); S.charts = [];
+  const A = S.A, R = S.raw, D = R.defaults || {};
+  const lb = R.last_booked ? R.last_booked.slice(0, 10) : null;
+  const stale = lb && dnum(todayJst()) - dnum(lb) > 7;
+  $('#dataNote').innerHTML = (lb ? `予約データ ${lb.replace(/-/g, '/')} まで` : '') + (stale ? '<span class="warn">（止まっています）</span>' : '') + (R.market_fetched ? `・市場 ${esc(R.market_fetched.slice(0, 10))} 取得` : '');
+  if (A.empty) { $('#report').innerHTML = `<div class="empty">${esc(title())} は集計期間に1泊もありません。</div>`; return; }
+  const src = `<div class="src">${esc(sourceLine())}</div>`;
+  const totRooms = A.fac.length;
+  let h = `<div class="slide cover"><div class="note">マーケティングレポート</div><div class="big">${esc(title())}　${totRooms}室</div>
+    <div>${[...new Set(A.fac.map((f) => f.ward))].map(esc).join('・')}</div>
+    <div style="margin-top:8px">${jaYm(A.ym)}度　／　集計期間 ${jaYm(A.startYm)}〜${jaYm(A.ym)}</div>
+    <div class="note" style="margin-top:14px">社内資料（値付け判断用）</div></div>`;
+  h += `<div class="slide"><h2>対象施設</h2><div class="sub">BR区分・施設名・区。区分ごとに ADR の高い順で、以降のページと同じ並び</div>
+    <table><tr><th>BR区分</th><th>施設</th><th>区</th><th class="num">泊数</th></tr>${A.sections.map((s) => s.fs.map((f) => `<tr><td>${esc(s.cat)}</td><td>${esc(f.name)}${f.nights ? '' : ' <span class="note">未稼働</span>'}</td><td>${esc(f.ward)}</td><td class="num">${f.nights}</td></tr>`).join('')).join('')}</table>
+    <div class="note">※「未稼働」は集計期間 ${A.startYm}〜${A.ym} に1泊も無かった室。</div>${src}</div>`;
+  A.sections.forEach((s, si) => {
+    h += `<div class="slide"><h2>室別　${esc(s.cat)}（${s.fs.length}室）</h2><div class="sub">区分内での相対位置を見る</div>
+      <table><tr><th>施設</th><th>区</th><th>稼働開始</th><th class="num">稼働可能日</th><th class="num">泊数</th><th class="num">稼働率</th><th class="num">ADR</th><th class="num">RevPAR</th><th class="num">基本料金</th></tr>
+      ${s.fs.map((f) => `<tr><td>${esc(f.name)}</td><td>${esc(f.ward)}</td><td>${isFinite(f.start) ? dstr(f.start) : '—'}</td><td class="num">${f.avail}日</td><td class="num">${f.nights}泊</td><td class="num">${pct(f.occ)}</td><td class="num">${yen(f.adr)}</td><td class="num">${yen(f.revpar)}</td><td class="num">${yen(f.base_price)}</td></tr>`).join('')}
+      <tr><th>計</th><th></th><th></th><th class="num">${s.T.avail}日</th><th class="num">${s.T.nights}泊</th><th class="num">${pct(s.T.occ)}</th><th class="num">${yen(s.T.adr)}</th><th class="num">${yen(s.T.revpar)}</th><th></th></tr></table>
+      <div class="note">※ ADR の高い順。稼働可能日は集計期間 ${A.startYm}〜${A.ym} のうち各室の稼働開始日以降。</div>${src}</div>`;
+    for (const [k, lab, k75] of [['adr', 'ADR', 'adr75'], ['occ', '稼働率', 'occ75'], ['revpar', 'RevPAR', 'revpar75']]) {
+      const hasMk = s.mk.some((m) => m[k] != null);
+      const cur = s.monthly[s.monthly.length - 1], mk = s.mk[s.mk.length - 1];
+      const line = k === 'occ' ? `${s.cat} ${s.fs.length}室　期間累計: 稼働 ${pct(s.T.occ)} / ADR ${yen(s.T.adr)} / RevPAR ${yen(s.T.revpar)}　当月: 稼働 ${pct(cur.occ)} / ADR ${yen(cur.adr)}`
+        : k === 'adr' ? `当月 ADR ${yen(cur.adr)}` + (mk.adr ? `（市場平均 ${yen(mk.adr)}・上位25% ${yen(mk.adr75)}）` : '。当月の市場データがありません。')
+        : `${jaYm(A.ym)}の自社 RevPAR ${yen(cur.revpar)}（期間累計 ${yen(s.T.revpar)}）` + (mk.revpar ? `。市場平均 ${yen(mk.revpar)}。` : '。当月の市場データがありません。');
+      h += `<div class="slide"><h2>${esc(s.cat)}　室別 ${lab}${hasMk ? '（市場比較つき）' : ''}</h2><div class="sub">色の線は施設。黒の実線が市場平均、灰の線が市場の上位25%（同エリア×BRの加重平均）</div>
+        <div class="chart"><canvas id="c_${si}_${k}"></canvas></div><div style="margin-top:6px">${esc(line)}</div>
+        <div class="note">${k === 'occ' ? '※ AirROI の稼働率はブロック日を分母から除く定義で、当社の「宿泊日数÷稼働可能日数」とは揃わない。水準そのものではなく動きの向きを見ること。' : '※ 市場値はエリア内の全区を掲載数で加重平均したもの。掲載数が少ない区分は参考程度に。'}</div>${src}</div>`;
+    }
+    h += `<div class="slide"><h2>${esc(s.cat)}　リードタイム × 客室単価</h2><div class="sub">チェックイン曜日で平日／休前日を分類。単価は予約総額を泊数で割った1泊平均</div>
+      <div class="grid2"><div><b>平日</b><div class="chart small"><canvas id="c_${si}_ltw"></canvas></div></div><div><b>休前日（金・土チェックイン）</b><div class="chart small"><canvas id="c_${si}_lth"></canvas></div></div></div>
+      <div class="note">※ 色は施設。リードタイム120日超の予約は右端に丸めて表示。</div>${src}</div>`;
+    h += `<div class="slide"><h2>${esc(s.cat)}　値付けの示唆</h2><div class="sub">この区分の室に対する処方</div><div class="points">${sectionTexts(s, A, D).map((t) => `<div class="pt"><b>${esc(t.h)}</b>${t.tag ? `<span class="note">${esc(t.tag)}</span><br>` : ''}${esc(t.b)}</div>`).join('')}</div>
+      <div class="note" style="margin-top:8px">※ ${jaYm(A.ym)}のデータから自動で作成（${s.fs.length}室・集計期間 ${A.startYm}〜${A.ym}）。室数が少ないので単月の数字は振れやすい。</div>${src}</div>`;
+  });
+  h += `<div class="slide"><h2>月次 宿泊日数 × 国籍</h2><div class="sub">実泊数の積み上げ（${esc(title())}）</div><div class="chart"><canvas id="c_nat"></canvas></div>
+    <div class="points" style="margin-top:8px">${natTexts(A).map((t) => `<div class="pt"><b>${esc(t.h)}</b>${esc(t.b)}</div>`).join('')}</div>${src}</div>`;
+  h += `<div class="slide"><h2>月次 予約数 × 流入経路</h2><div class="sub">チェックイン月ベースの予約件数</div><div class="chart"><canvas id="c_ch"></canvas></div>
+    <div class="points" style="margin-top:8px">${chTexts(A).map((t) => `<div class="pt"><b>${esc(t.h)}</b>${esc(t.b)}</div>`).join('')}</div>${src}</div>`;
+  h += `<div class="slide"><h2>値付けの方針</h2><div class="sub">値段は「料金表」で施設ごとに決める　→ <a href="../rates/">料金表を開く</a></div><div class="kv">${policyRows(A, D).map(([k, v]) => `<div>${esc(k)}</div><div>${esc(v)}</div>`).join('')}</div>${src}</div>`;
+  h += `<div class="slide"><h2>本レポートの前提と限界</h2><div class="sub">値付け判断に使う際に留意すべき点</div><div class="points">${limits(A).map((t, i) => `<div class="pt"><b>${i + 1}　${esc(t[0])}</b>${esc(t[1])}<br><span class="note">対応: ${esc(t[2])}</span></div>`).join('')}</div>${src}</div>`;
+  $('#report').innerHTML = h;
+  drawCharts();
+  $('#pptBtn').disabled = $('#printBtn').disabled = false;
+}
+
+function policyRows(A, D) {
+  const fs = A.fac.filter((f) => f.base_price);
+  const bp = fs.map((f) => f.base_price);
+  const sd = (S.raw.special_days || []).map((d) => `${d.note || '特別料金日'} ${d.from_m}/${d.from_d}〜${d.to_m}/${d.to_d} +${d.pct}%`).join('、');
+  const avg = (k, d) => Math.round(A.fac.reduce((a, f) => a + Number(f[k] ?? d), 0) / (A.fac.length || 1));
+  return [
+    ['基準の置き方', '施設ごとに料金表で決める。市場平均を目安にする'],
+    ['基本料金', bp.length ? `平均 ${yen(bp.reduce((a, b) => a + b, 0) / bp.length)}（${yen(Math.min(...bp))}〜${yen(Math.max(...bp))}・${bp.length}室。181日以上先の平日の値段）` : '未設定'],
+    ['休前日', `金・土・祝前日は 平均 +${avg('holiday_pct', D.holiday_pct)}%`],
+    ['段階的な値下げ', `180〜91日前 −${avg('lt_down_180', D.lt_down_180)}%・90〜31日前 −${avg('lt_down_90', D.lt_down_90)}%・30日前〜当日 −${avg('lt_down_30', D.lt_down_30)}%（料金表 CSV に入れる。CSV は7日ごとに出し直す）`],
+    ['繁忙日', '料金表で日付と金額を手で入れた日は、その金額のまま（値下げしない）'],
+    ['特別料金日', sd ? sd + '（休前日%と重なる日は大きい方）' : 'なし'],
+  ];
+}
+function limits(A) {
+  const small = A.sections.filter((s) => s.fs.length <= 2).map((s) => `${s.cat}(${s.fs.length}室)`);
+  const out = [
+    ['市場値はエリア内の加重平均', 'AirROI は 区 × 寝室数ちょうど の粒度でしか取れないため、エリア内の全区・区分内の各寝室数を掲載数で加重平均して比べている。区ごとの差は均されている。', '区ごとの差を見たいときは、料金表の市場平均（施設の区の値）を見る'],
+    ['曜日別の実単価が出せない', 'AirHost の予約 CSV は予約単位の合計額のみで日別料金を持たない。連泊が平日と休前日をまたぐため、1泊平均単価では曜日差が平準化される。', 'AirHost から日別料金を取れるようになったら差し替える'],
+    ['稼働率の定義が市場と違う', 'AirROI の稼働率はブロック日を分母から除く。当社は各室の初回チェックイン日以降の暦日を分母にしている。', '稼働率は水準ではなく動きの向きで見る。市場比較は ADR・RevPAR を主に使う'],
+  ];
+  if (small.length) out.push(['母数が小さい区分がある', small.join('・'), '室数の少ない区分は単月では読まず、期間累計で見る']);
+  const lb = S.raw.last_booked ? S.raw.last_booked.slice(0, 10) : null;
+  if (lb && lb < dstr(ymLast(A.ym))) out.push(['予約データが対象月の終わりまで入っていない', `予約データは ${lb} の予約まで。それ以降の予約は数えていない。`, 'マスター → 売上マスター → 予約CSVの取込 で最新の予約を入れてから出し直す']);
+  return out;
+}
+
+// ── グラフ（画面: Chart.js。PPT: PptxGenJS のネイティブグラフ。同じデータから作る） ──
+function chartData() {
+  const A = S.A; const out = [];
+  A.sections.forEach((s, si) => {
+    for (const [k, lab, k75] of [['adr', 'ADR', 'adr75'], ['occ', '稼働率', 'occ75'], ['revpar', 'RevPAR', 'revpar75']]) {
+      const series = s.fs.map((f) => ({ name: f.name, color: f.color, values: f.m.map((c) => (c.avail ? (k === 'adr' ? (c.nights ? c.rev / c.nights : null) : k === 'occ' ? c.nights / c.avail : c.rev / c.avail) : null)) }));
+      if (s.mk.some((m) => m[k] != null)) {
+        series.push({ name: '市場平均', color: '111111', values: s.mk.map((m) => m[k]), market: true });
+        series.push({ name: '市場の上位25%', color: '9aa0a6', values: s.mk.map((m) => m[k75]), market: true });
+      }
+      out.push({ id: `c_${si}_${k}`, type: 'line', labels: A.months, series, fmt: k === 'occ' ? 'pct' : 'yen', title: `${s.cat} 室別 ${lab}` });
+    }
+    for (const [suffix, wk] of [['ltw', false], ['lth', true]]) {
+      const pts = s.rs.filter((r) => r.lt != null && r.lt >= 0 && ([5, 6].includes(new Date(r.ci * DAY).getUTCDay()) === wk));
+      out.push({ id: `c_${si}_${suffix}`, type: 'scatter', series: s.fs.map((f) => ({ name: f.name, color: f.color, points: pts.filter((r) => r.f === f).map((r) => ({ x: Math.min(r.lt, 120), y: Math.round(r.rate) })) })).filter((x) => x.points.length),
+        title: `${s.cat} リードタイム × 客室単価（${wk ? '休前日' : '平日'}）`, xTitle: 'リードタイム（日）', yTitle: '1泊単価（円）' });
+    }
+  });
+  const nk = NAT_REGIONS.map(([k]) => k).filter((k) => A.natT[k]);
+  out.push({ id: 'c_nat', type: 'stack', labels: A.months, series: nk.map((k) => ({ name: k, color: NAT_REGIONS.find((r) => r[0] === k)[1], values: A.nat.map((m) => m[k] || 0) })), title: '月次 宿泊日数 × 国籍' });
+  const ck = Object.keys(A.chT).sort((a, b) => A.chT[b] - A.chT[a]);
+  const CH_COLORS = { 'Airbnb': 'ff5a5f', 'Booking.com': '003580', 'Expedia': 'fbcc33', 'Agoda': '5c2d91', 'AirHost': '22a06b' };
+  out.push({ id: 'c_ch', type: 'stack', labels: A.months, series: ck.map((k, i) => ({ name: k, color: CH_COLORS[k] || PALETTE[(i + 5) % PALETTE.length], values: A.ch.map((m) => m[k] || 0) })), title: '月次 予約数 × 流入経路' });
+  return out;
+}
+function drawCharts() {
+  const fmt = (f) => (v) => (f === 'pct' ? Math.round(v * 100) + '%' : '¥' + Number(v).toLocaleString('ja-JP'));
+  for (const c of chartData()) {
+    const el = document.getElementById(c.id); if (!el) continue;
+    let cfg;
+    if (c.type === 'line') {
+      cfg = { type: 'line', data: { labels: c.labels, datasets: c.series.map((s) => ({ label: s.name, data: s.values, borderColor: '#' + s.color, backgroundColor: '#' + s.color,
+        borderWidth: s.market ? 2.5 : 1.8, borderDash: s.name === '市場の上位25%' ? [6, 4] : [], pointRadius: 2, spanGaps: false })) },
+        options: { maintainAspectRatio: false, animation: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } }, tooltip: { callbacks: { label: (x) => x.dataset.label + ': ' + fmt(c.fmt)(x.parsed.y) } } },
+          scales: { y: { beginAtZero: true, ticks: { callback: fmt(c.fmt) } } } } };
+    } else if (c.type === 'scatter') {
+      cfg = { type: 'scatter', data: { datasets: c.series.map((s) => ({ label: s.name, data: s.points, backgroundColor: '#' + s.color + 'aa', pointRadius: 3 })) },
+        options: { maintainAspectRatio: false, animation: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } } },
+          scales: { x: { min: 0, max: 120, title: { display: true, text: c.xTitle } }, y: { beginAtZero: true, title: { display: true, text: c.yTitle }, ticks: { callback: fmt('yen') } } } } };
+    } else {
+      cfg = { type: 'bar', data: { labels: c.labels, datasets: c.series.map((s) => ({ label: s.name, data: s.values, backgroundColor: '#' + s.color })) },
+        options: { maintainAspectRatio: false, animation: false, plugins: { legend: { position: 'right', labels: { boxWidth: 12, font: { size: 11 } } } }, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } } };
+    }
+    S.charts.push(new Chart(el, cfg));
+  }
+}
+
+// ── PPT（16:9。グラフは PowerPoint で編集できるネイティブのグラフ） ──
+$('#pptBtn').onclick = async () => {
+  const A = S.A, R = S.raw, D = R.defaults || {};
+  if (!A || A.empty) return;
+  $('#pptBtn').disabled = true;
+  try {
+    const pptx = new PptxGenJS(); pptx.layout = 'LAYOUT_WIDE';
+    const FONT = 'Yu Gothic';
+    const charts = Object.fromEntries(chartData().map((c) => [c.id, c]));
+    const base = (t, sub) => {
+      const sl = pptx.addSlide();
+      sl.addText(t, { x: 0.4, y: 0.25, w: 12.5, h: 0.5, fontFace: FONT, fontSize: 22, bold: true, color: '111827' });
+      if (sub) sl.addText(sub, { x: 0.4, y: 0.75, w: 12.5, h: 0.35, fontFace: FONT, fontSize: 12, color: '6b7280' });
+      sl.addText(`${title()}　${sourceLine()}`, { x: 0.4, y: 7.05, w: 12.5, h: 0.3, fontFace: FONT, fontSize: 8, color: '6b7280' });
+      return sl;
+    };
+    const tbl = (sl, rows, y, colW) => sl.addTable(rows.map((r, i) => r.map((v) => ({ text: String(v ?? ''), options: { bold: i === 0, fill: { color: i === 0 ? 'f3f4f6' : 'ffffff' } } }))),
+      { x: 0.4, y, w: 12.5, colW, fontFace: FONT, fontSize: 10, border: { type: 'solid', pt: 0.5, color: 'd9dde3' }, autoPage: true, autoPageRepeatHeader: true, autoPageLineWeight: 0 });
+    const pts = (sl, items, y, h) => sl.addText(items.flatMap((t) => [{ text: t.h + (t.tag ? '　' + t.tag : ''), options: { bold: true, breakLine: true } }, { text: t.b || ' ', options: { breakLine: true, color: '374151' } }, { text: ' ', options: { breakLine: true, fontSize: 4 } }]),
+      { x: 0.4, y, w: 12.5, h, fontFace: FONT, fontSize: 12, valign: 'top' });
+    const line = (sl, c, y, h) => {
+      const fmtCode = c.fmt === 'pct' ? '0%' : '¥#,##0';
+      sl.addChart(pptx.charts.LINE, c.series.map((s) => ({ name: s.name, labels: c.labels, values: s.values.map((v) => (v == null ? null : c.fmt === 'pct' ? Math.round(v * 1000) / 1000 : Math.round(v))) })),
+        { x: 0.4, y, w: 12.5, h, chartColors: c.series.map((s) => s.color), lineSize: 2, lineDataSymbolSize: 4, showLegend: true, legendPos: 'b', legendFontSize: 9, legendFontFace: FONT,
+          catAxisLabelFontSize: 9, valAxisLabelFontSize: 9, valAxisLabelFormatCode: fmtCode, valAxisMinVal: 0, displayBlanksAs: 'gap' });
+    };
+    const scatter = (sl, c, x, y, w, h) => {
+      if (!c.series.length) { sl.addText('予約なし', { x, y, w, h, fontFace: FONT, fontSize: 12, color: '6b7280', align: 'center' }); return; }
+      const xs = c.series.flatMap((s) => s.points.map((p) => p.x));
+      let off = 0; const data = [{ name: 'X', values: xs }];
+      for (const s of c.series) { const v = Array(xs.length).fill(null); s.points.forEach((p, i) => (v[off + i] = p.y)); off += s.points.length; data.push({ name: s.name, values: v }); }
+      sl.addChart(pptx.charts.SCATTER, data, { x, y, w, h, chartColors: c.series.map((s) => s.color), lineSize: 0, lineDataSymbolSize: 5, showLegend: true, legendPos: 'b', legendFontSize: 8, legendFontFace: FONT,
+        valAxisLabelFormatCode: '¥#,##0', valAxisMinVal: 0, catAxisMinVal: 0, catAxisMaxVal: 120, showValAxisTitle: true, valAxisTitle: c.yTitle, showCatAxisTitle: true, catAxisTitle: c.xTitle, valAxisTitleFontSize: 9, catAxisTitleFontSize: 9 });
+    };
+    const stack = (sl, c, y, h) => sl.addChart(pptx.charts.BAR, c.series.map((s) => ({ name: s.name, labels: c.labels, values: s.values })),
+      { x: 0.4, y, w: 12.5, h, barDir: 'col', barGrouping: 'stacked', chartColors: c.series.map((s) => s.color), showLegend: true, legendPos: 'r', legendFontSize: 9, legendFontFace: FONT, catAxisLabelFontSize: 9, valAxisLabelFontSize: 9 });
+
+    // 表紙
+    const cv = pptx.addSlide();
+    cv.addText('マーケティングレポート', { x: 0.8, y: 1.6, w: 11.5, h: 0.5, fontFace: FONT, fontSize: 16, color: '6b7280' });
+    cv.addText(`${title()}　${A.fac.length}室`, { x: 0.8, y: 2.2, w: 11.5, h: 0.9, fontFace: FONT, fontSize: 34, bold: true, color: '111827' });
+    cv.addText([...new Set(A.fac.map((f) => f.ward))].join('・'), { x: 0.8, y: 3.1, w: 11.5, h: 0.4, fontFace: FONT, fontSize: 14 });
+    cv.addText(`${jaYm(A.ym)}度　／　集計期間 ${jaYm(A.startYm)}〜${jaYm(A.ym)}`, { x: 0.8, y: 3.6, w: 11.5, h: 0.4, fontFace: FONT, fontSize: 14 });
+    cv.addText('社内資料（値付け判断用）', { x: 0.8, y: 5.6, w: 11.5, h: 0.4, fontFace: FONT, fontSize: 12, color: '6b7280' });
+    // 対象施設
+    let sl = base('対象施設', 'BR区分・施設名・区。区分ごとに ADR の高い順で、以降のページと同じ並び');
+    tbl(sl, [['BR区分', '施設', '区', '泊数'], ...A.sections.flatMap((s) => s.fs.map((f) => [s.cat, f.name + (f.nights ? '' : '（未稼働）'), f.ward, f.nights]))], 1.2, [1.5, 6.5, 3, 1.5]);
+    A.sections.forEach((s, si) => {
+      sl = base(`室別　${s.cat}（${s.fs.length}室）`, '区分内での相対位置を見る。ADR の高い順。稼働可能日は各室の稼働開始日以降');
+      tbl(sl, [['施設', '区', '稼働開始', '稼働可能日', '泊数', '稼働率', 'ADR', 'RevPAR', '基本料金'],
+        ...s.fs.map((f) => [f.name, f.ward, isFinite(f.start) ? dstr(f.start) : '—', f.avail + '日', f.nights + '泊', pct(f.occ), yen(f.adr), yen(f.revpar), yen(f.base_price)]),
+        ['計', '', '', s.T.avail + '日', s.T.nights + '泊', pct(s.T.occ), yen(s.T.adr), yen(s.T.revpar), '']], 1.2, [3.3, 1.6, 1.2, 1.1, 0.9, 0.9, 1.2, 1.2, 1.1]);
+      for (const [k, lab] of [['adr', 'ADR'], ['occ', '稼働率'], ['revpar', 'RevPAR']]) {
+        sl = base(`${s.cat}　室別 ${lab}（市場比較つき）`, '色の線は施設。黒が市場平均、灰が市場の上位25%（エリア内の全区を掲載数で加重平均）');
+        line(sl, charts[`c_${si}_${k}`], 1.2, 5.7);
+      }
+      sl = base(`${s.cat}　リードタイム × 客室単価`, 'チェックイン曜日で平日／休前日（金・土）を分類。単価は予約総額を泊数で割った1泊平均。120日超は右端に丸める');
+      scatter(sl, charts[`c_${si}_ltw`], 0.4, 1.2, 6.1, 5.7);
+      scatter(sl, charts[`c_${si}_lth`], 6.8, 1.2, 6.1, 5.7);
+      sl = base(`${s.cat}　値付けの示唆`, 'この区分の室に対する処方');
+      pts(sl, sectionTexts(s, A, D), 1.2, 5.7);
+    });
+    sl = base('月次 宿泊日数 × 国籍', '実泊数の積み上げ'); stack(sl, charts.c_nat, 1.2, 3.8); pts(sl, natTexts(A), 5.1, 1.9);
+    sl = base('月次 予約数 × 流入経路', 'チェックイン月ベースの予約件数'); stack(sl, charts.c_ch, 1.2, 3.8); pts(sl, chTexts(A), 5.1, 1.9);
+    sl = base('値付けの方針', '値段は「料金表」で施設ごとに決める'); tbl(sl, policyRows(A, D), 1.2, [2.5, 10]);
+    sl = base('本レポートの前提と限界', '値付け判断に使う際に留意すべき点');
+    pts(sl, limits(A).map((t, i) => ({ h: `${i + 1}　${t[0]}`, b: t[1] + '　対応: ' + t[2] })), 1.2, 5.7);
+    const name = `マーケティングレポート_${A.ym}_${R.group}_${R.cat || 'エリア全体'}.pptx`;
+    await pptx.writeFile({ fileName: name });
+    toast('保存しました: ' + name, 5000);
+  } catch (e) { console.error(e); toast('PPT を作れませんでした: ' + e.message, 6000); }
+  $('#pptBtn').disabled = false;
+};
+$('#printBtn').onclick = () => window.print();
+
+// ── ログイン ──
+function showLogin(msg) { $('#login').classList.add('show'); if (msg) $('#loginMsg').textContent = msg; }
+$('#passwordLogin').onclick = async () => {
+  const email = $('#loginEmail').value.trim().toLowerCase(); const password = $('#loginPassword').value;
+  if (!email || !password) { $('#loginMsg').textContent = 'メールアドレスとパスワードを入れてください。'; return; }
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  $('#loginPassword').value = '';
+  if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
+  $('#login').classList.remove('show'); start();
+};
+$('#loginPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#passwordLogin').click(); });
+$('#sendLink').onclick = async () => {
+  const email = $('#loginEmail').value.trim().toLowerCase(); if (!email) return;
+  const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+  if (error) { $('#loginMsg').textContent = '送れませんでした: ' + error.message; return; }
+  $('#loginMsg').textContent = 'メールを送りました。リンクを押すか、届いたコードを入れてください。';
+  $('#loginCode').style.display = ''; $('#verifyCode').style.display = '';
+};
+$('#verifyCode').onclick = async () => {
+  const { error } = await sb.auth.verifyOtp({ email: $('#loginEmail').value.trim().toLowerCase(), token: $('#loginCode').value.trim(), type: 'email' });
+  if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
+  $('#login').classList.remove('show'); start();
+};
+$('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+const { data } = await sb.auth.getSession();
+if (data.session) start(); else showLogin();
+</script>
+</body>
+</html>
