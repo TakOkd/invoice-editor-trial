@@ -15,7 +15,7 @@
   button:disabled { opacity: .5; cursor: default; }
   button.small { padding: 1px 6px; font-size: 12px; }
   input, select { font: inherit; }
-  main { display: grid; grid-template-columns: 360px 1fr; height: calc(100vh - 49px); }
+  main { display: grid; grid-template-columns: 360px 1fr; flex: 1; min-height: 0; }
   #side { border-right: 1px solid var(--line); background: #fff; display: flex; flex-direction: column; min-height: 0; }
   #side .tabs { display: flex; border-bottom: 1px solid var(--line); }
   #side .tabs button { flex: 1; border: 0; border-radius: 0; padding: 8px 2px; font-size: 12px; white-space: nowrap; }
@@ -47,6 +47,9 @@
   #area { display: flex; gap: 2px; padding: 0 12px; background: #eef1f5; border-bottom: 1px solid var(--line); }
   #area button, #area a { border: 0; border-radius: 0; background: none; padding: 7px 14px; font-size: 13px; color: inherit; text-decoration: none; }
   #area .on { box-shadow: inset 0 -2px var(--accent); font-weight: 600; background: #fff; }
+  body { display: flex; flex-direction: column; height: 100vh; }
+  #tools { display: flex; gap: 10px; align-items: center; padding: 6px 16px; background: #fff; border-bottom: 1px solid var(--line); }
+  #tools:empty { display: none; }
   #side .grp[hidden], #side .tabs[hidden] { display: none; }
   #side .tabs button.on { box-shadow: inset 0 -2px var(--accent); font-weight: 600; }
   #side .filter { padding: 8px; display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
@@ -103,6 +106,18 @@
 <body>
 <header>
   <h1>OKAGE マーケティングプラットフォーム <span class="note">試用版</span></h1>
+  <span class="who" id="who"></span>
+  <button id="logout" style="display:none">ログアウト</button>
+</header>
+<nav id="area">
+  <button data-area="inv" class="on">運営明細・請求書管理システム</button>
+  <a id="ratesLink" href="rates/" style="display:none">料金表</a>
+  <button data-area="base">マスター</button>
+  <!-- マーケティングレポート（市場分析側の画面。Pages の report/ は市場分析側のファイル） -->
+  <a id="reportLink" href="report/">マーケティングレポート</a>
+</nav>
+<!-- この画面の道具（対象月・作り直し・Excel）。一番上のヘッダーは料金表・レポートと同じにして、画面ごとに違うものはここに置く -->
+<div id="tools">
   <label>対象月 <input type="month" id="month"></label>
   <button id="load">開く</button>
   <button id="reload" title="Supabase の最新データ（請求書明細・売上）で作り直す">最新データで作り直す</button>
@@ -117,16 +132,7 @@
       <button data-xls="fac">施設マスター</button>
       <button data-xls="sale">売上マスター（この月）</button>
     </div></span>
-  <span class="who" id="who"></span>
-  <button id="logout" style="display:none">ログアウト</button>
-</header>
-<nav id="area">
-  <button data-area="inv" class="on">運営明細・請求書管理システム</button>
-  <a id="ratesLink" href="rates/" style="display:none">料金表</a>
-  <button data-area="base">マスター</button>
-  <!-- マーケティングレポート（市場分析側の画面。Pages の report/ は市場分析側のファイル） -->
-  <a id="reportLink" href="report/">マーケティングレポート</a>
-</nav>
+</div>
 <main>
   <section id="side">
     <div class="grp" data-area="inv">
