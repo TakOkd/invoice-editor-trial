@@ -107,7 +107,9 @@
     <span class="note" id="count"></span>
     <span class="note">値下げは CSV を出した日から数えた日数で掛かります（181日以上先は下げない・繁忙日は入れた金額そのまま）。金額は 基本料金×% の平日の目安で、実際の日はさらに季節指数が掛かります（日ごとの値段は施設を選んだ下のカレンダー）。薄い字は既定の値。%のマスを押すと、その施設の入力欄へ移ります。</span>
   </div>
-  <p class="note" id="paceNote" style="margin:2px 0 6px"></p>
+  <p class="note" style="margin:2px 0 0"><span id="paceNote"></span>
+    <a href="../#simp" target="_blank" rel="noopener" title="請求書の画面の「売上の取込」→「AirHost の予約 CSV を取り込む」で入れます。AirHost からは、今日から半年先までのチェックインを含めて書き出してください。取り込んで戻ってくると色が更新されます。">予約 CSV を取り込む ↗</a></p>
+  <div style="height:6px"></div>
   <div id="listBox">
     <table>
       <thead><tr><th>施設名</th><th>管理番号</th><th>エリア</th><th>区</th><th>部屋</th><th>CSV</th>
@@ -236,7 +238,7 @@ async function loadPace() {
     const days = lb ? Math.floor((Date.parse(j.today) - Date.parse(lb)) / 86400000) : null;
     $('#paceNote').innerHTML = `値下げのマスの色は予約の入り具合（同じエリア・同じ部屋数の施設の中央値と比べて <span class="lv green">緑</span> 85%以上・<span class="lv yellow">黄</span> 50〜85%・<span class="lv red">赤</span> 50%未満。仲間が3施設未満ならエリア全体と比べる）。`
       + (lb ? `<span class="${days > 7 ? 'stale' : ''}">予約データは ${lb.replace(/-/g, '/')} の予約まで${days > 7 ? `（${days}日前で止まっています。最近の予約が入っていないので、近い段階ほど実際より低く出ます）` : ''}。</span>` : '')
-      + (j.last_sync ? ` 最後の取り込み ${new Date(j.last_sync).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}（請求書システムで予約を取り込むたびに色も更新されます）。` : '');
+      + (j.last_sync ? ` 最後の取り込み ${new Date(j.last_sync).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}（AirHost の予約 CSV を取り込むたびに色も更新されます）。` : '');
     renderList();
   } catch (e) { $('#paceNote').textContent = '予約の入り具合を読めませんでした: ' + e.message; }
 }
