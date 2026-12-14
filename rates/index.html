@@ -95,7 +95,6 @@
   <h1>運営明細・請求書管理システム <span class="note">試用版</span></h1>
   <button id="csvBtn" title="AirHost に取り込む料金表（CSV）を、今日を起点に作って保存します">料金表（CSV）を出力</button>
   <span class="note" id="lastExport"></span>
-  <a id="reportLink" href="#" target="_blank" rel="noopener" style="display:none">マーケットレポート ↗</a>
   <span class="who" id="who"></span>
   <button id="logout" style="display:none">ログアウト</button>
 </header>
@@ -104,6 +103,7 @@
   <a href="../">運営明細・請求書管理システム</a>
   <a href="./" class="on">料金表</a>
   <a href="../#fac">マスター</a>
+  <a id="reportLink" href="https://drive.google.com/drive/folders/1K3I-vkGdA5jCp62jEyx8QGM8bPFMjFTf" target="_blank" rel="noopener" title="今は Google ドライブの「マーケットレポート」フォルダ（Google スライド）が開きます">マーケティングレポート ↗</a>
 </nav>
 <div class="wrap">
   <div class="filter">
@@ -225,7 +225,7 @@ async function loadList(keepSel = true) {
   const j = await call('/api/list');
   S.list = j.facilities; S.defaults = j.defaults;
   renderLastExport(j.last_export);
-  if (S.defaults.report_url) { $('#reportLink').href = S.defaults.report_url; $('#reportLink').style.display = ''; }
+  if (S.defaults.report_url) $('#reportLink').href = S.defaults.report_url;
   const areas = [...new Set(S.list.map((f) => f.area_group).filter(Boolean))];
   const cur = $('#area').value;
   $('#area').innerHTML = '<option value="">エリア: すべて</option>' + areas.map((a) => `<option ${a === cur ? 'selected' : ''}>${esc(a)}</option>`).join('');
