@@ -31,7 +31,9 @@
   .badge { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; background: #eef0f3; color: #374151; margin-right: 2px; }
   .badge.on { background: #dcfce7; color: #166534; }
   .badge.warn { background: #fde7c7; color: var(--warn); }
-  .pct.def { color: var(--muted); }
+  .pct { font-size: 11px; }
+  .pct.def { color: #9ca3af; }
+  #list td b { font-weight: 500; }
   .badge.busy { background: var(--busy); color: #9d174d; }
   #detail { margin-top: 14px; }
   #detail h2 { font-size: 16px; margin: 0 0 2px; }
@@ -85,12 +87,12 @@
     <label class="note"><input type="checkbox" id="onlyOn"> CSV に出す施設だけ</label>
     <label class="note"><input type="checkbox" id="showEnded"> 管理終了も出す</label>
     <span class="note" id="count"></span>
-    <span class="note">値下げは CSV を出した日から数えた日数で掛かります（181日以上先は下げない・繁忙月は下げない）。薄い字は既定の値。</span>
+    <span class="note">値下げは CSV を出した日から数えた日数で掛かります（181日以上先は下げない・繁忙月は下げない）。金額は 基本料金×% の平日の目安で、実際の日はさらに季節指数が掛かります（日ごとの値段は施設を選んだ下のカレンダー）。薄い字は既定の値。</span>
   </div>
   <div id="listBox">
     <table>
       <thead><tr><th>施設名</th><th>管理番号</th><th>エリア</th><th>区</th><th>部屋</th><th>CSV</th>
-        <th class="num">基本料金</th><th class="num" title="金・土と祝前日の上乗せ">休前日</th>
+        <th class="num" title="181日以上先の平日（値下げなし）。実際の日はこれに区の季節指数が掛かる">基本料金<br><span class="note">181日〜</span></th><th class="num" title="金・土と祝前日の上乗せ">休前日</th>
         <th class="num" title="CSV を出した日から数えて 180〜91日前の値下げ">180〜91日前</th><th class="num" title="90〜31日前の値下げ">90〜31日前</th><th class="num" title="30日前〜当日の値下げ">30日前〜当日</th>
         <th class="num">市場平均</th><th class="num">市場p75</th><th>繁忙月</th><th class="num">料金プラン</th><th>最後に直した人</th></tr></thead>
       <tbody id="list"></tbody>
@@ -197,12 +199,15 @@ async function loadList(keepSel = true) {
   if (keepSel && S.sel) select(S.sel.id, true);
 }
 function busyText(b) { const ms = Object.keys(b || {}).map(Number).sort((x, y) => x - y); return ms.length ? ms.map((m) => m + '月').join('・') : ''; }
-// 施設ごとの%。空欄は既定を薄く出す（0 は「下げない」）
+// 施設ごとの%と、基本料金にその%を掛けた金額（季節指数を掛ける前の平日の目安）。
+// 空欄は既定を薄く出す（0 は「下げない」）。
 function pct(f, k, sign) {
   const own = f[k] != null && f[k] !== '', v = own ? Number(f[k]) : S.defaults[k];
   if (v == null) return '';
+  const r = S.defaults.rate_round || 100;
+  const amt = f.base_price ? Math.round(f.base_price * (1 + sign * v / 100) / r) * r : null;
   const t = v === 0 ? (sign < 0 ? '下げない' : '0%') : (sign < 0 ? '−' : '+') + v + '%';
-  return `<span class="pct ${own ? '' : 'def'}" title="${own ? 'この施設の値' : '既定'}">${t}</span>`;
+  return `${amt != null ? `<b>${yen(amt)}</b><br>` : ''}<span class="pct ${own ? '' : 'def'}" title="${own ? 'この施設の値' : '既定'}">${t}</span>`;
 }
 function renderList() {
   const q = $('#q').value.trim().toLowerCase(), area = $('#area').value, onlyOn = $('#onlyOn').checked, ended = $('#showEnded').checked;
