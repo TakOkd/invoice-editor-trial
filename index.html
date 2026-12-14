@@ -47,7 +47,7 @@
   #area { display: flex; gap: 2px; padding: 0 12px; background: #eef1f5; border-bottom: 1px solid var(--line); }
   #area button, #area a { border: 0; border-radius: 0; background: none; padding: 7px 14px; font-size: 13px; color: inherit; text-decoration: none; }
   #area .on { box-shadow: inset 0 -2px var(--accent); font-weight: 600; background: #fff; }
-  #side .grp[hidden] { display: none; }
+  #side .grp[hidden], #side .tabs[hidden] { display: none; }
   #side .tabs button.on { box-shadow: inset 0 -2px var(--accent); font-weight: 600; }
   #side .filter { padding: 8px; display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
   #side .filter input[type=search] { flex: 1; padding: 4px 6px; }
@@ -121,9 +121,9 @@
   <button id="logout" style="display:none">ログアウト</button>
 </header>
 <nav id="area">
-  <button data-area="inv" class="on">運営明細・請求書</button>
+  <button data-area="inv" class="on">運営明細・請求書管理システム</button>
   <a id="ratesLink" href="rates/" style="display:none">料金表</a>
-  <button data-area="base">予約・マスター</button>
+  <button data-area="base">マスター</button>
 </nav>
 <main>
   <section id="side">
@@ -131,9 +131,11 @@
       <div class="tabs"><button data-tab="line">① 請求書一覧</button><button data-tab="st" class="on">② 運営明細書</button><button data-tab="inv">③ オーナー請求書</button><button data-tab="rep">④ 算出表</button></div>
       <div class="tabs sub"><button data-tab="tax">取引先の税区分</button><button data-tab="imp">請求書の取込</button></div>
     </div>
-    <!-- 予約・マスター: 請求書にも料金表（rates/）にも使う共通の土台。料金表しか使わない人（rates_edit）もここは使える -->
+    <!-- マスター: 請求書にも料金表（rates/）にも使う共通の土台。料金表しか使わない人（rates_edit）もここは使える -->
     <div class="grp" data-area="base" hidden>
-      <div class="tabs"><button data-tab="fac">施設マスター</button><button data-tab="sale">売上マスター</button><button data-tab="simp">予約CSVの取込</button></div>
+      <div class="tabs"><button data-tab="fac">施設マスター</button><button data-tab="sale">売上マスター</button></div>
+      <!-- 予約 CSV の取込は売上マスターの下（売上マスターか取込を開いているときだけ出す） -->
+      <div class="tabs sub" id="saleSub" hidden><button data-tab="simp">予約CSVの取込</button></div>
     </div>
     <div class="filter">
       <input type="search" id="q" placeholder="施設名・管理番号・請求先・業者・品目で絞る">
@@ -1397,13 +1399,16 @@ $('#detail').addEventListener('click', async (ev) => {
 });
 
 // ── 画面の切り替え ──
-// 上のメニュー（運営明細・請求書 / 予約・マスター）。ロールは /api/whoami から（ローカルは全部使える）
+// 上のメニュー（運営明細・請求書管理システム / 料金表 / マスター）。ロールは /api/whoami から（ローカルは全部使える）
 const ROLES = { invoice: true, base: true };
 const areaOf = (tab) => (['fac', 'sale', 'simp'].includes(tab) ? 'base' : 'inv');
 const lastTab = { inv: 'st', base: 'fac' };
 function showArea(area) {
   document.querySelectorAll('#area [data-area]').forEach((x) => x.classList.toggle('on', x.dataset.area === area));
   document.querySelectorAll('#side .grp').forEach((g) => { g.hidden = g.dataset.area !== area; });
+  // 予約 CSV の取込は売上マスターの下のサブタブ。取込を開いているときは売上マスターも選んだ印にする
+  $('#saleSub').hidden = !['sale', 'simp'].includes(S.tab);
+  if (S.tab === 'simp') document.querySelector('#side .tabs button[data-tab="sale"]').classList.add('on');
   ['#reload'].forEach((q) => { $(q).style.display = area === 'inv' ? '' : 'none'; });
 }
 document.querySelectorAll('#area button[data-area]').forEach((b) => b.onclick = () => {
@@ -1435,7 +1440,7 @@ async function goHash() {
   if (t === 'simp') { try { await loadTab(); } catch { /* 一覧は後で読む */ } renderList(); await openDoc('simp', ''); }
 }
 window.addEventListener('hashchange', () => goHash().catch((e) => toast('開けませんでした: ' + e.message, 6000)));
-// 料金表しか使わない人（rates_edit だけ）は「運営明細・請求書」を出さず、予約・マスターから始める
+// 料金表しか使わない人（rates_edit だけ）は「運営明細・請求書管理システム」を出さず、マスターから始める
 function applyRoles(w) {
   Object.assign(ROLES, { invoice: w.invoice !== false, base: true, editor: w.editor });
   $('#ratesLink').style.display = w.rates ? '' : 'none';
