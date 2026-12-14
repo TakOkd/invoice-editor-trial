@@ -19,7 +19,7 @@
   .wrap { padding: 12px 16px 90px; }
   .filter { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
   .filter input[type=search] { width: 280px; padding: 4px 6px; }
-  #listBox { max-height: 55vh; resize: vertical; overflow: auto; border: 1px solid var(--line); background: #fff; }
+  #listBox { max-height: 62vh; resize: vertical; overflow: auto; border: 1px solid var(--line); background: #fff; }
   table { border-collapse: collapse; background: #fff; width: 100%; }
   th, td { border-bottom: 1px solid #eef0f3; padding: 3px 6px; vertical-align: middle; }
   th { background: #f3f4f6; font-weight: 600; font-size: 12px; white-space: nowrap; position: sticky; top: 0; z-index: 1; text-align: left; }
@@ -31,7 +31,12 @@
   .badge { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; background: #eef0f3; color: #374151; margin-right: 2px; }
   .badge.on { background: #dcfce7; color: #166534; }
   .badge.warn { background: #fde7c7; color: var(--warn); }
-  .pct { font-size: 11px; }
+  .pct { font-size: 11px; margin-left: 4px; }
+  .stale { color: var(--bad) !important; font-weight: 600; }
+  td.pc { cursor: pointer; white-space: nowrap; }
+  td.pc:hover { background: var(--edit); }
+  .ratio { font-size: 11px; margin-left: 4px; color: var(--muted); }
+  .ratio.lo { color: #1e40af; } .ratio.hi { color: var(--warn); }
   .pct.def { color: #9ca3af; }
   #list td b { font-weight: 500; }
   .badge.busy { background: var(--busy); color: #9d174d; }
@@ -77,6 +82,8 @@
   <h1>料金表 <span class="note">試用版</span></h1>
   <a href="../">← 運営明細・請求書</a>
   <button id="csvBtn" title="AirHost に取り込む料金表（CSV）を、今日を起点に作って保存します">料金表（CSV）を出力</button>
+  <span class="note" id="lastExport"></span>
+  <a id="reportLink" href="#" target="_blank" rel="noopener" style="display:none">マーケットレポート ↗</a>
   <span class="who" id="who"></span>
   <button id="logout" style="display:none">ログアウト</button>
 </header>
@@ -87,12 +94,12 @@
     <label class="note"><input type="checkbox" id="onlyOn"> CSV に出す施設だけ</label>
     <label class="note"><input type="checkbox" id="showEnded"> 管理終了も出す</label>
     <span class="note" id="count"></span>
-    <span class="note">値下げは CSV を出した日から数えた日数で掛かります（181日以上先は下げない・繁忙月は下げない）。金額は 基本料金×% の平日の目安で、実際の日はさらに季節指数が掛かります（日ごとの値段は施設を選んだ下のカレンダー）。薄い字は既定の値。</span>
+    <span class="note">値下げは CSV を出した日から数えた日数で掛かります（181日以上先は下げない・繁忙月は下げない）。金額は 基本料金×% の平日の目安で、実際の日はさらに季節指数が掛かります（日ごとの値段は施設を選んだ下のカレンダー）。薄い字は既定の値。%のマスを押すと、その施設の入力欄へ移ります。</span>
   </div>
   <div id="listBox">
     <table>
       <thead><tr><th>施設名</th><th>管理番号</th><th>エリア</th><th>区</th><th>部屋</th><th>CSV</th>
-        <th class="num" title="181日以上先の平日（値下げなし）。実際の日はこれに区の季節指数が掛かる">基本料金<br><span class="note">181日〜</span></th><th class="num" title="金・土と祝前日の上乗せ">休前日</th>
+        <th class="num" title="181日以上先の平日（値下げなし）。実際の日はこれに区の季節指数が掛かる。右の%は市場平均に対する割合">基本料金<br><span class="note">181日〜・市場平均比</span></th><th class="num" title="金・土と祝前日の上乗せ">休前日</th>
         <th class="num" title="CSV を出した日から数えて 180〜91日前の値下げ">180〜91日前</th><th class="num" title="90〜31日前の値下げ">90〜31日前</th><th class="num" title="30日前〜当日の値下げ">30日前〜当日</th>
         <th class="num">市場平均</th><th class="num">市場p75</th><th>繁忙月</th><th class="num">料金プラン</th><th>最後に直した人</th></tr></thead>
       <tbody id="list"></tbody>
@@ -192,11 +199,22 @@ async function start() {
 async function loadList(keepSel = true) {
   const j = await call('/api/list');
   S.list = j.facilities; S.defaults = j.defaults;
+  renderLastExport(j.last_export);
+  if (S.defaults.report_url) { $('#reportLink').href = S.defaults.report_url; $('#reportLink').style.display = ''; }
   const areas = [...new Set(S.list.map((f) => f.area_group).filter(Boolean))];
   const cur = $('#area').value;
   $('#area').innerHTML = '<option value="">エリア: すべて</option>' + areas.map((a) => `<option ${a === cur ? 'selected' : ''}>${esc(a)}</option>`).join('');
   renderList();
   if (keepSel && S.sel) select(S.sel.id, true);
+}
+function renderLastExport(e) {
+  const el = $('#lastExport');
+  if (!e) { el.textContent = '前回の出力: まだありません'; el.className = 'note'; return; }
+  const at = new Date(e.at), days = Math.floor((Date.now() - at.getTime()) / 86400000);
+  const t = at.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  el.textContent = `前回の出力: ${t}（${days === 0 ? '今日' : days + '日前'}・${e.rooms}室・${(e.by || '').split('@')[0]}）`;
+  el.className = days >= 7 ? 'note stale' : 'note';
+  el.title = days >= 7 ? '値下げ%は出した日から数えるので、7日ごとに出し直して AirHost に取り込んでください' : '';
 }
 function busyText(b) { const ms = Object.keys(b || {}).map(Number).sort((x, y) => x - y); return ms.length ? ms.map((m) => m + '月').join('・') : ''; }
 // 施設ごとの%と、基本料金にその%を掛けた金額（季節指数を掛ける前の平日の目安）。
@@ -207,7 +225,13 @@ function pct(f, k, sign) {
   const r = S.defaults.rate_round || 100;
   const amt = f.base_price ? Math.round(f.base_price * (1 + sign * v / 100) / r) * r : null;
   const t = v === 0 ? (sign < 0 ? '下げない' : '0%') : (sign < 0 ? '−' : '+') + v + '%';
-  return `${amt != null ? `<b>${yen(amt)}</b><br>` : ''}<span class="pct ${own ? '' : 'def'}" title="${own ? 'この施設の値' : '既定'}">${t}</span>`;
+  return `${amt != null ? `<b>${yen(amt)}</b>` : ''}<span class="pct ${own ? '' : 'def'}" title="${own ? 'この施設の値' : '既定'}">${t}</span>`;
+}
+// 基本料金が市場平均の何%か（85%未満は青、115%超は橙）。どちらも清掃料抜き・年間平均なので同じ土俵で比べられる
+function ratio(f) {
+  if (!f.base_price || !f.avg_price) return '';
+  const r = Math.round(f.base_price / f.avg_price * 100);
+  return `<span class="ratio ${r < 85 ? 'lo' : r > 115 ? 'hi' : ''}" title="市場平均 ${yen(f.avg_price)} に対して">${r}%</span>`;
 }
 function renderList() {
   const q = $('#q').value.trim().toLowerCase(), area = $('#area').value, onlyOn = $('#onlyOn').checked, ended = $('#showEnded').checked;
@@ -223,8 +247,8 @@ function renderList() {
       <td>${esc(f.name)} ${f.ended ? '<span class="badge">管理終了</span>' : ''} ${warn.join('')}</td>
       <td>${esc(f.claude_id)}</td><td>${esc(f.area_group)}</td><td>${esc(f.ward)}</td><td>${esc(f.br_cat)}</td>
       <td>${f.csv_on ? '<span class="badge on">出す</span>' : ''}</td>
-      <td class="num">${yen(f.base_price)}</td><td class="num">${pct(f, 'holiday_pct', 1)}</td>
-      <td class="num">${pct(f, 'lt_down_180', -1)}</td><td class="num">${pct(f, 'lt_down_90', -1)}</td><td class="num">${pct(f, 'lt_down_30', -1)}</td>
+      <td class="num">${yen(f.base_price)}${ratio(f)}</td><td class="num pc" data-k="holiday_pct">${pct(f, 'holiday_pct', 1)}</td>
+      <td class="num pc" data-k="lt_down_180">${pct(f, 'lt_down_180', -1)}</td><td class="num pc" data-k="lt_down_90">${pct(f, 'lt_down_90', -1)}</td><td class="num pc" data-k="lt_down_30">${pct(f, 'lt_down_30', -1)}</td>
       <td class="num">${yen(f.avg_price)}</td><td class="num">${yen(f.p75_price)}</td>
       <td>${busyText(f.busy) ? `<span class="badge busy">${busyText(f.busy)}</span>` : ''}</td>
       <td class="num">${f.plans || ''}</td>
@@ -236,6 +260,9 @@ $('#list').addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-id]'); if (!tr) return;
   if (isDirty() && !confirm('保存していない変更があります。捨てて別の施設を開きますか？')) return;
   select(Number(tr.dataset.id));
+  // %のマスを押したら、その入力欄へ
+  const k = e.target.closest('td.pc')?.dataset.k;
+  if (k) { const inp = document.querySelector(`#detail input[data-k="${k}"]`); if (inp) { inp.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => { inp.focus(); inp.select(); }, 300); } }
 });
 
 // ── 編集 ──
@@ -400,6 +427,7 @@ $('#csvBtn').onclick = async () => {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     toast('作りました: ' + name, 6000);
+    loadList();
   } catch (e) { toast('作れませんでした: ' + e.message, 6000); }
   $('#csvBtn').disabled = !S.me?.edit;
 };
