@@ -255,20 +255,23 @@ function weekendStats(rs) {
 // ── 文言（データから作る。GAS の Insights.gs の考え方に合わせ、値付けは今の決め方＝料金表の段階的な値下げに合わせた） ──
 function natTexts(A) {
   const out = []; const i = A.months.length - 1; const cur = A.nat[i] || {};
-  const known = (m) => Object.entries(m).filter(([k]) => k !== NAT_UNKNOWN);
+  // 同じ数なら地域の並び順（NAT_REGIONS）で並べる（GAS と同じ）
+  const ord = (k) => NAT_REGIONS.findIndex((r) => r[0] === k);
+  const known = (m) => Object.entries(m).filter(([k]) => k !== NAT_UNKNOWN).sort((a, b) => b[1] - a[1] || ord(a[0]) - ord(b[0]));
   const curKnown = known(cur), curTot = curKnown.reduce((s, [, v]) => s + v, 0);
   const allKnown = known(A.natT), allTot = allKnown.reduce((s, [, v]) => s + v, 0);
-  const unk = (A.natT[NAT_UNKNOWN] || 0) / (A.nNights || 1);
+  const curAll = Object.values(cur).reduce((s, v) => s + v, 0);
+  const unk = (cur[NAT_UNKNOWN] || 0) / (curAll || 1);   // 不明の割合と応対言語は当月で見る（GAS と同じ）
   if (curTot) {
-    const top = curKnown.sort((a, b) => b[1] - a[1]);
+    const top = curKnown;
     out.push({ h: `${jaYm(A.ym)}は ${top[0][0]} が最多`, b: `泊数の内訳は ${top.slice(0, 4).map(([k, v]) => k + ' ' + pint(v / curTot)).join('・')}（国籍が分かる泊数に占める割合。不明は全体の ${pint(unk)}）。` });
     const diffs = allKnown.map(([k, v]) => [k, (cur[k] || 0) / curTot - v / allTot, (cur[k] || 0) / curTot, v / allTot]).sort((a, b) => b[1] - a[1]);
     const up = diffs[0], down = diffs[diffs.length - 1];
     if (up && up[1] > 0.05) out.push({ h: `${up[0]} が期間平均より増えた`, b: `${up[0]} は当月 ${pint(up[2])}（期間累計 ${pint(up[3])}）` + (down && down[1] < -0.05 ? `、${down[0]} は ${pint(down[2])}（同 ${pint(down[3])}）` : '') + '。季節で客層が入れ替わるので、掲載文と写真の訴求先を月ごとに見直す。' });
   } else out.push({ h: `${jaYm(A.ym)}は国籍の分かる泊がありません`, b: '' });
-  if (allTot) {
-    const top2 = allKnown.sort((a, b) => b[1] - a[1]).slice(0, 2);
-    const s = top2.reduce((a, [, v]) => a + v, 0) / allTot;
+  if (curTot) {
+    const top2 = curKnown.slice(0, 2);
+    const s = top2.reduce((a, [, v]) => a + v, 0) / curTot;
     const langs = [...new Set(top2.map(([k]) => LANG_OF[k] || '英語'))];
     out.push({ h: '応対言語の目安', b: `上位2地域（${top2.map(([k]) => k).join('・')}）で国籍が分かる泊数の ${pint(s)}。掲載文と案内は ${langs.join('と')} を基準に置く。` });
   }
@@ -482,11 +485,8 @@ function drawCharts() {
 }
 
 // ── PPT（16:9。グラフは PowerPoint で編集できるネイティブのグラフ） ──
-$('#pptBtn').onclick = async () => {
+function buildPpt() {
   const A = S.A, R = S.raw, D = R.defaults || {};
-  if (!A || A.empty) return;
-  $('#pptBtn').disabled = true;
-  try {
     const pptx = new PptxGenJS(); pptx.layout = 'LAYOUT_WIDE';
     const FONT = 'Yu Gothic';
     const charts = Object.fromEntries(chartData().map((c) => [c.id, c]));
@@ -549,6 +549,15 @@ $('#pptBtn').onclick = async () => {
     sl = base('本レポートの前提と限界', '値付け判断に使う際に留意すべき点');
     pts(sl, limits(A).map((t, i) => ({ h: `${i + 1}　${t[0]}`, b: t[1] + '　対応: ' + t[2] })), 1.2, 5.7);
     const name = `マーケティングレポート_${A.ym}_${R.group}_${R.cat || 'エリア全体'}.pptx`;
+    return { pptx, name };
+}
+// 確かめ用: 保存せずに中身（blob）だけ作る
+window.__reportPptBlob = async () => { const { pptx, name } = buildPpt(); const b = await pptx.write({ outputType: 'blob' }); return { name, size: b.size, slides: pptx.slides.length }; };
+$('#pptBtn').onclick = async () => {
+  if (!S.A || S.A.empty) return;
+  $('#pptBtn').disabled = true;
+  try {
+    const { pptx, name } = buildPpt();
     await pptx.writeFile({ fileName: name });
     toast('保存しました: ' + name, 5000);
   } catch (e) { console.error(e); toast('PPT を作れませんでした: ' + e.message, 6000); }
