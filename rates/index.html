@@ -8,6 +8,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; font: 13px/1.5 -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif; color: #111827; background: #f6f7f9; }
   header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 3; }
+  #tools { display: flex; gap: 10px; align-items: center; padding: 6px 16px; background: #fff; border-bottom: 1px solid var(--line); }
   header h1 { font-size: 15px; margin: 0 12px 0 0; }
   header .who { margin-left: auto; color: var(--muted); }
   header a { color: var(--accent); }
@@ -93,8 +94,6 @@
 <body>
 <header>
   <h1>OKAGE マーケティングプラットフォーム <span class="note">試用版</span></h1>
-  <button id="csvBtn" title="AirHost に取り込む料金表（CSV）を、今日を起点に作って保存します">料金表（CSV）を出力</button>
-  <span class="note" id="lastExport"></span>
   <span class="who" id="who"></span>
   <button id="logout" style="display:none">ログアウト</button>
 </header>
@@ -105,6 +104,11 @@
   <a href="../#fac">マスター</a>
   <a id="reportLink" href="../report/">マーケティングレポート</a>
 </nav>
+<!-- 1段目 header はどの画面も同じ（タイトル・編集者・ログアウト）。2段目が帯、3段目 #tools がこの画面の道具（請求書の画面と同じ並び） -->
+<div id="tools">
+  <button id="csvBtn" title="AirHost に取り込む料金表（CSV）を、今日を起点に作って保存します">料金表（CSV）を出力</button>
+  <span class="note" id="lastExport"></span>
+</div>
 <div class="wrap">
   <div class="filter">
     <input type="search" id="q" placeholder="施設名・管理番号・エリアで絞る">

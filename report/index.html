@@ -8,6 +8,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; font: 13px/1.5 -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif; color: #111827; background: #f6f7f9; }
   header { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 3; }
+  #tools { display: flex; gap: 10px; align-items: center; padding: 6px 16px; background: #fff; border-bottom: 1px solid var(--line); }
   header h1 { font-size: 15px; margin: 0 12px 0 0; }
   header .who { margin-left: auto; color: var(--muted); }
   button { font: inherit; padding: 4px 10px; border: 1px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; }
@@ -47,15 +48,12 @@
   #login.show { display: flex; }
   #login form { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 24px 28px; width: 380px; display: grid; gap: 10px; }
   #login input { padding: 6px 8px; }
-  @media print { header, #appArea, .filter, #toast { display: none !important; } .slide { break-inside: avoid; } }
+  @media print { header, #appArea, #tools, .filter, #toast { display: none !important; } .slide { break-inside: avoid; } }
 </style>
 </head>
 <body>
 <header>
   <h1>OKAGE マーケティングプラットフォーム <span class="note">試用版</span></h1>
-  <button id="pptBtn" class="primary" disabled title="いま表示しているレポートを PowerPoint（.pptx）で保存します。グラフは PowerPoint で編集できる形で入ります">PPT で保存</button>
-  <button id="printBtn" disabled>印刷・PDF</button>
-  <span class="note" id="dataNote"></span>
   <span class="who" id="who"></span>
   <button id="logout" style="display:none">ログアウト</button>
 </header>
@@ -66,6 +64,12 @@
   <a href="../#fac">マスター</a>
   <a href="./" class="on">マーケティングレポート</a>
 </nav>
+<!-- 1段目 header はどの画面も同じ（タイトル・編集者・ログアウト）。2段目が帯、3段目 #tools がこの画面の道具（請求書の画面と同じ並び） -->
+<div id="tools">
+  <button id="pptBtn" class="primary" disabled title="いま表示しているレポートを PowerPoint（.pptx）で保存します。グラフは PowerPoint で編集できる形で入ります">PPT で保存</button>
+  <button id="printBtn" disabled>印刷・PDF</button>
+  <span class="note" id="dataNote"></span>
+</div>
 <div class="wrap">
   <div class="filter">
     <select id="group"><option value="">エリアを選ぶ</option></select>
