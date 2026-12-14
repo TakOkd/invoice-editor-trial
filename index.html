@@ -44,6 +44,10 @@
   .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
   table.rep tr.on td { background: #e8efff; }
   table.rep tr.sum td { font-weight: 600; background: #f3f4f6; }
+  #area { display: flex; gap: 2px; padding: 0 12px; background: #eef1f5; border-bottom: 1px solid var(--line); }
+  #area button, #area a { border: 0; border-radius: 0; background: none; padding: 7px 14px; font-size: 13px; color: inherit; text-decoration: none; }
+  #area .on { box-shadow: inset 0 -2px var(--accent); font-weight: 600; background: #fff; }
+  #side .grp[hidden] { display: none; }
   #side .tabs button.on { box-shadow: inset 0 -2px var(--accent); font-weight: 600; }
   #side .filter { padding: 8px; display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
   #side .filter input[type=search] { flex: 1; padding: 4px 6px; }
@@ -114,13 +118,23 @@
       <button data-xls="sale">売上マスター（この月）</button>
     </div></span>
   <span class="who" id="who"></span>
-  <a id="ratesLink" href="rates/" style="display:none">料金表</a>
   <button id="logout" style="display:none">ログアウト</button>
 </header>
+<nav id="area">
+  <button data-area="inv" class="on">運営明細・請求書</button>
+  <a id="ratesLink" href="rates/" style="display:none">料金表</a>
+  <button data-area="base">予約・マスター</button>
+</nav>
 <main>
   <section id="side">
-    <div class="tabs"><button data-tab="line">① 請求書一覧</button><button data-tab="st" class="on">② 運営明細書</button><button data-tab="inv">③ オーナー請求書</button><button data-tab="rep">④ 算出表</button></div>
-    <div class="tabs sub"><button data-tab="fac">施設マスター</button><button data-tab="sale">売上マスター</button><button data-tab="tax">取引先の税区分</button><button data-tab="imp">請求書の取込</button><button data-tab="simp">売上の取込</button></div>
+    <div class="grp" data-area="inv">
+      <div class="tabs"><button data-tab="line">① 請求書一覧</button><button data-tab="st" class="on">② 運営明細書</button><button data-tab="inv">③ オーナー請求書</button><button data-tab="rep">④ 算出表</button></div>
+      <div class="tabs sub"><button data-tab="tax">取引先の税区分</button><button data-tab="imp">請求書の取込</button></div>
+    </div>
+    <!-- 予約・マスター: 請求書にも料金表（rates/）にも使う共通の土台。料金表しか使わない人（rates_edit）もここは使える -->
+    <div class="grp" data-area="base" hidden>
+      <div class="tabs"><button data-tab="fac">施設マスター</button><button data-tab="sale">売上マスター</button><button data-tab="simp">予約CSVの取込</button></div>
+    </div>
     <div class="filter">
       <input type="search" id="q" placeholder="施設名・管理番号・請求先・業者・品目で絞る">
       <label class="note"><input type="checkbox" id="onlyFlag"> 要確認だけ</label>
@@ -216,7 +230,7 @@ $('#sendLink').onclick = async () => {
 $('#verifyCode').onclick = async () => {
   const { error } = await sb.auth.verifyOtp({ email: $('#loginEmail').value.trim().toLowerCase(), token: $('#loginCode').value.trim(), type: 'email' });
   if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
-  $('#login').classList.remove('show'); openMonth(false);
+  $('#login').classList.remove('show');   // 月は onAuthStateChange（SIGNED_IN）で、ロールを読んでから開く
 };
 $('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 
@@ -238,7 +252,8 @@ async function openMonth(reload) {
   S.pending.clear(); updateSavebar();
   $('#list').innerHTML = '<div class="empty">読み込み中…</div>';
   try {
-    S.data = await api('/api/month?m=' + m + (reload ? '&reload=1' : ''));
+    S.data = ROLES.invoice ? await api('/api/month?m=' + m + (reload ? '&reload=1' : ''))
+      : { month: m, statements: [], invoices: [], editor: ROLES.editor || '', loadedAt: new Date().toISOString() };
     S.month = m; S.lines = null; S.report = null; S.sales = null; $('#who').textContent = '編集者: ' + S.data.editor + '　読込 ' + new Date(S.data.loadedAt).toLocaleTimeString('ja-JP');
     localStorage.setItem('editor.month', m);
     if (S.tab === 'line') await loadLines();
@@ -1083,7 +1098,7 @@ $('#xlsMenu').addEventListener('click', async (ev) => {
 async function reloadSales() { S.sales = (await api('/api/master/sales?m=' + S.month)).sales; await afterMasterChange(); renderList(); renderSales(); }
 
 async function gotoStatement(id) {
-  document.querySelectorAll('#side .tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === 'st'));
+  document.querySelectorAll('#side .tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === 'st')); showArea('inv');
   S.tab = 'st'; await openDoc('st', id);
   document.querySelector('#list .item.on')?.scrollIntoView({ block: 'center' });
 }
@@ -1382,10 +1397,23 @@ $('#detail').addEventListener('click', async (ev) => {
 });
 
 // ── 画面の切り替え ──
+// 上のメニュー（運営明細・請求書 / 予約・マスター）。ロールは /api/whoami から（ローカルは全部使える）
+const ROLES = { invoice: true, base: true };
+const areaOf = (tab) => (['fac', 'sale', 'simp'].includes(tab) ? 'base' : 'inv');
+const lastTab = { inv: 'st', base: 'fac' };
+function showArea(area) {
+  document.querySelectorAll('#area [data-area]').forEach((x) => x.classList.toggle('on', x.dataset.area === area));
+  document.querySelectorAll('#side .grp').forEach((g) => { g.hidden = g.dataset.area !== area; });
+  ['#reload'].forEach((q) => { $(q).style.display = area === 'inv' ? '' : 'none'; });
+}
+document.querySelectorAll('#area button[data-area]').forEach((b) => b.onclick = () => {
+  const area = b.dataset.area; if (areaOf(S.tab) === area) return;
+  document.querySelector(`#side .tabs button[data-tab="${lastTab[area]}"]`).click();
+});
 $('#list').addEventListener('click', (ev) => { const it = ev.target.closest('.item'); if (it) openDoc(it.dataset.kind, it.dataset.key); });
 document.querySelectorAll('#side .tabs button').forEach((b) => b.onclick = () => {
   document.querySelectorAll('#side .tabs button').forEach((x) => x.classList.toggle('on', x === b));
-  S.tab = b.dataset.tab; renderList();
+  S.tab = b.dataset.tab; lastTab[areaOf(S.tab)] = S.tab; showArea(areaOf(S.tab)); renderList();
   if (S.tab === 'line' && !S.lines && S.month) loadLines().then(renderList).catch((e) => toast('読み込めませんでした: ' + e.message, 6000));
   loadTab().then(renderList).catch((e) => toast('読み込めませんでした: ' + e.message, 6000));
   if (S.tab === 'rep' && S.month) loadReport().then(() => { renderList(); if (!S.sel || S.sel.kind !== 'rep') openDoc('rep', ''); }).catch((e) => toast('読み込めませんでした: ' + e.message, 6000));
@@ -1400,20 +1428,30 @@ Object.assign(window, { S, openDoc, renderList, openMonth });
 // URL の #<タブ>（例: 料金表からの #simp）でそのタブを開く。#simp は「AirHost の予約 CSV を取り込む」まで開く
 async function goHash() {
   const t = decodeURIComponent(location.hash.slice(1));
-  const b = t && document.querySelector(`#side .tabs button[data-tab="${CSS.escape(t)}"]`);
-  if (!b) return;
+  let b = t && document.querySelector(`#side .tabs button[data-tab="${CSS.escape(t)}"]`);
+  if (b && areaOf(t) === 'inv' && !ROLES.invoice) b = null;
+  if (!b) { if (!ROLES.invoice && areaOf(S.tab) === 'inv') document.querySelector('#side .tabs button[data-tab="fac"]').click(); return; }
   b.click();
   if (t === 'simp') { try { await loadTab(); } catch { /* 一覧は後で読む */ } renderList(); await openDoc('simp', ''); }
 }
 window.addEventListener('hashchange', () => goHash().catch((e) => toast('開けませんでした: ' + e.message, 6000)));
+// 料金表しか使わない人（rates_edit だけ）は「運営明細・請求書」を出さず、予約・マスターから始める
+function applyRoles(w) {
+  Object.assign(ROLES, { invoice: w.invoice !== false, base: true, editor: w.editor });
+  $('#ratesLink').style.display = w.rates ? '' : 'none';
+  document.querySelector('#area [data-area="inv"]').style.display = ROLES.invoice ? '' : 'none';
+  document.querySelectorAll('#xlsMenu [data-xls]').forEach((x) => { if (!['fac', 'sale'].includes(x.dataset.xls)) x.style.display = ROLES.invoice ? '' : 'none'; });
+  if (!ROLES.invoice) { S.tab = 'fac'; showArea('base'); document.querySelectorAll('#side .tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === 'fac')); }
+}
 const startMonth = () => Promise.resolve(openMonth(false)).catch(() => {}).then(goHash).catch((e) => toast('開けませんでした: ' + e.message, 6000));
 if (REMOTE) {
   $('#logout').style.display = '';
   const { data } = await sb.auth.getSession();
   // 料金表（市場分析側の画面。rates/ に置く）は rates_view のロールがある人にだけ出す
-  const showRates = () => api('/api/whoami').then((w) => { $('#ratesLink').style.display = w.rates ? '' : 'none'; }).catch(() => {});
-  if (data.session) { startMonth(); showRates(); } else showLogin();
-  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') { $('#login').classList.remove('show'); startMonth(); showRates(); } });
+  // ロールを先に読んでから月を開く（料金表だけの人は ② を読みに行かない）
+  const begin = () => api('/api/whoami').then(applyRoles).catch(() => {}).then(startMonth);
+  if (data.session) begin(); else showLogin();
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') { $('#login').classList.remove('show'); begin(); } });
 } else {
   startMonth();
 }
