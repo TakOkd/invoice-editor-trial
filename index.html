@@ -1397,15 +1397,25 @@ window.addEventListener('beforeunload', (e) => { if (S.pending.size) { e.prevent
 $('#month').value = localStorage.getItem('editor.month') || new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 7);
 // デバッグ用にコンソールから触れるようにしておく
 Object.assign(window, { S, openDoc, renderList, openMonth });
+// URL の #<タブ>（例: 料金表からの #simp）でそのタブを開く。#simp は「AirHost の予約 CSV を取り込む」まで開く
+async function goHash() {
+  const t = decodeURIComponent(location.hash.slice(1));
+  const b = t && document.querySelector(`#side .tabs button[data-tab="${CSS.escape(t)}"]`);
+  if (!b) return;
+  b.click();
+  if (t === 'simp') { try { await loadTab(); } catch { /* 一覧は後で読む */ } renderList(); await openDoc('simp', ''); }
+}
+window.addEventListener('hashchange', () => goHash().catch((e) => toast('開けませんでした: ' + e.message, 6000)));
+const startMonth = () => Promise.resolve(openMonth(false)).catch(() => {}).then(goHash).catch((e) => toast('開けませんでした: ' + e.message, 6000));
 if (REMOTE) {
   $('#logout').style.display = '';
   const { data } = await sb.auth.getSession();
   // 料金表（市場分析側の画面。rates/ に置く）は rates_view のロールがある人にだけ出す
   const showRates = () => api('/api/whoami').then((w) => { $('#ratesLink').style.display = w.rates ? '' : 'none'; }).catch(() => {});
-  if (data.session) { openMonth(false); showRates(); } else showLogin();
-  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') { $('#login').classList.remove('show'); openMonth(false); showRates(); } });
+  if (data.session) { startMonth(); showRates(); } else showLogin();
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') { $('#login').classList.remove('show'); startMonth(); showRates(); } });
 } else {
-  openMonth(false);
+  startMonth();
 }
 </script>
 </body>
