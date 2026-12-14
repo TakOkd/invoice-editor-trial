@@ -233,6 +233,8 @@ $('#sendLink').onclick = async () => {
   $('#sendLink').disabled = true;
   const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
   $('#sendLink').disabled = false;
+  // Supabase 標準のメール送信は 1 時間に送れる通数が少ない（超えると 429 over_email_send_rate_limit）
+  if (error && (error.status === 429 || /rate limit/i.test(error.message))) { $('#loginMsg').textContent = 'メールを送れる回数の上限に達しました（1 時間に数通まで）。1 時間ほど待ってからもう一度送ってください。いったんログインできたこのブラウザなら、次からはメールなしで開けます。'; return; }
   if (error) { $('#loginMsg').textContent = '送れませんでした: ' + error.message; return; }
   // メールの文面は Supabase の既定（リンクだけ。コードは載らない）。文面を変えるには独自の SMTP が要る
   $('#loginMsg').textContent = 'メールを送りました。届いたメール「Your sign-in link」の「Sign in」を押すと、この画面に戻ってログインします。リンクは 1 回だけ使えて、すぐに切れます。';
