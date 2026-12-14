@@ -216,7 +216,7 @@ const COL_JA = { ...LABEL };
 async function start() {
   try {
     S.me = await call('/api/whoami');
-    $('#who').textContent = S.me.email + (S.me.edit ? '' : '（見るだけ）');
+    $('#who').textContent = '編集者: ' + S.me.email + (S.me.edit ? '' : '（見るだけ）');
     $('#logout').style.display = '';
     $('#csvBtn').disabled = !S.me.edit;
     await loadList();
