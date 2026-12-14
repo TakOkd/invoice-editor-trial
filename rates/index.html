@@ -28,6 +28,9 @@
   #list tr:hover td { background: #f3f6fb; }
   #list tr.on td { background: #e8efff; }
   #list tr.ended td { color: var(--muted); }
+  nav.menu { display: flex; gap: 14px; align-items: center; font-size: 13px; }
+  nav.menu .cur { font-weight: 700; border-bottom: 2px solid var(--accent); }
+  nav.menu .grp { color: var(--muted); }
   .badge { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; background: #eef0f3; color: #374151; margin-right: 2px; }
   .badge.on { background: #dcfce7; color: #166534; }
   .badge.warn { background: #fde7c7; color: var(--warn); }
@@ -90,7 +93,8 @@
 <body>
 <header>
   <h1>料金表 <span class="note">試用版</span></h1>
-  <a href="../">← 運営明細・請求書</a>
+  <nav class="menu"><a href="../">運営明細・請求書</a><span class="cur">料金表</span>
+    <span class="grp">予約・マスター <a href="../#fac">施設マスター</a> / <a href="../#sale">売上マスター</a> / <a href="../#simp">予約CSVの取込</a></span></nav>
   <button id="csvBtn" title="AirHost に取り込む料金表（CSV）を、今日を起点に作って保存します">料金表（CSV）を出力</button>
   <span class="note" id="lastExport"></span>
   <a id="reportLink" href="#" target="_blank" rel="noopener" style="display:none">マーケットレポート ↗</a>
