@@ -210,7 +210,9 @@ function aggregate(raw, ym) {
     return { ym: m, adr: w(3), adr75: w(4), occ: w(5), occ75: w(6), revpar: w(7), revpar75: w(8), lead: w(10), listings: rows.reduce((a, r) => a + Number(r[9]), 0) };
   });
   // 区分（BR）ごと。エリア全体なら区分ごとに節を分ける
-  const cats = [...new Set(fac.map((f) => f.br_cat))].sort();
+  // BR区分の無い施設（マスターで部屋数が空）は区分のページに入れず、対象施設の一覧にだけ出す
+  const cats = [...new Set(fac.map((f) => f.br_cat).filter(Boolean))].sort();
+  const noCat = fac.filter((f) => !f.br_cat);
   const sections = cats.map((cat) => {
     const fs = fac.filter((f) => f.br_cat === cat).sort((a, b) => (b.adr ?? -1) - (a.adr ?? -1));
     const ids = new Set(fs);
@@ -229,7 +231,7 @@ function aggregate(raw, ym) {
   for (const x of nights) { const k = x.r.nat; nat[mi.get(x.ym)][k] = (nat[mi.get(x.ym)][k] || 0) + 1; natT[k] = (natT[k] || 0) + 1; }
   const ch = months.map(() => ({})), chT = {};
   for (const r of res) { if (r.ci < startDay || r.ci > endDay) continue; const i = mi.get(ymOf(r.ci)); ch[i][r.ch] = (ch[i][r.ch] || 0) + 1; chT[r.ch] = (chT[r.ch] || 0) + 1; }
-  return { empty: false, fac, months, startYm, ym, sections, nat, natT, ch, chT, nNights: nights.length };
+  return { empty: false, fac, noCat, months, startYm, ym, sections, nat, natT, ch, chT, nNights: nights.length };
 }
 
 // リードタイムの帯（料金表の段階的な値下げと同じ切り方）
@@ -375,7 +377,9 @@ function render() {
     <div style="margin-top:8px">${jaYm(A.ym)}度　／　集計期間 ${jaYm(A.startYm)}〜${jaYm(A.ym)}</div>
     <div class="note" style="margin-top:14px">社内資料（値付け判断用）</div></div>`;
   h += `<div class="slide"><h2>対象施設</h2><div class="sub">BR区分・施設名・区。区分ごとに ADR の高い順で、以降のページと同じ並び</div>
-    <table><tr><th>BR区分</th><th>施設</th><th>区</th><th class="num">泊数</th></tr>${A.sections.map((s) => s.fs.map((f) => `<tr><td>${esc(s.cat)}</td><td>${esc(f.name)}${f.nights ? '' : ' <span class="note">未稼働</span>'}</td><td>${esc(f.ward)}</td><td class="num">${f.nights}</td></tr>`).join('')).join('')}</table>
+    <table><tr><th>BR区分</th><th>施設</th><th>区</th><th class="num">泊数</th></tr>${A.sections.map((s) => s.fs.map((f) => `<tr><td>${esc(s.cat)}</td><td>${esc(f.name)}${f.nights ? '' : ' <span class="note">未稼働</span>'}</td><td>${esc(f.ward)}</td><td class="num">${f.nights}</td></tr>`).join('')).join('')}
+    ${A.noCat.map((f) => `<tr><td class="note">BR区分なし</td><td>${esc(f.name)}</td><td>${esc(f.ward)}</td><td class="num">${f.nights}</td></tr>`).join('')}</table>
+    ${A.noCat.length ? '<div class="note">※「BR区分なし」はマスターで部屋数が空の室。区分ごとのページには入れていない。</div>' : ''}
     <div class="note">※「未稼働」は集計期間 ${A.startYm}〜${A.ym} に1泊も無かった室。</div>${src}</div>`;
   A.sections.forEach((s, si) => {
     h += `<div class="slide"><h2>室別　${esc(s.cat)}（${s.fs.length}室）</h2><div class="sub">区分内での相対位置を見る</div>
@@ -527,7 +531,7 @@ function buildPpt() {
     cv.addText('社内資料（値付け判断用）', { x: 0.8, y: 5.6, w: 11.5, h: 0.4, fontFace: FONT, fontSize: 12, color: '6b7280' });
     // 対象施設
     let sl = base('対象施設', 'BR区分・施設名・区。区分ごとに ADR の高い順で、以降のページと同じ並び');
-    tbl(sl, [['BR区分', '施設', '区', '泊数'], ...A.sections.flatMap((s) => s.fs.map((f) => [s.cat, f.name + (f.nights ? '' : '（未稼働）'), f.ward, f.nights]))], 1.2, [1.5, 6.5, 3, 1.5]);
+    tbl(sl, [['BR区分', '施設', '区', '泊数'], ...A.sections.flatMap((s) => s.fs.map((f) => [s.cat, f.name + (f.nights ? '' : '（未稼働）'), f.ward, f.nights])), ...A.noCat.map((f) => ['BR区分なし', f.name, f.ward, f.nights])], 1.2, [1.5, 6.5, 3, 1.5]);
     A.sections.forEach((s, si) => {
       sl = base(`室別　${s.cat}（${s.fs.length}室）`, '区分内での相対位置を見る。ADR の高い順。稼働可能日は各室の稼働開始日以降');
       tbl(sl, [['施設', '区', '稼働開始', '稼働可能日', '泊数', '稼働率', 'ADR', 'RevPAR', '基本料金'],
