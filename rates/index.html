@@ -34,7 +34,10 @@
   .pct { font-size: 11px; margin-left: 4px; }
   .stale { color: var(--bad) !important; font-weight: 600; }
   td.pc { cursor: pointer; white-space: nowrap; }
-  td.lv-green { background: #dcfce7; } td.lv-yellow { background: #fef3c7; } td.lv-red { background: #fee2e2; }
+  /* 行を選んだ・カーソルを合わせたときも色は残す */
+  #list tr td.lv-green, #list tr:hover td.lv-green, #list tr.on td.lv-green { background: #dcfce7; }
+  #list tr td.lv-yellow, #list tr:hover td.lv-yellow, #list tr.on td.lv-yellow { background: #fef3c7; }
+  #list tr td.lv-red, #list tr:hover td.lv-red, #list tr.on td.lv-red { background: #fee2e2; }
   .lv { padding: 0 4px; border-radius: 3px; } .lv.green { background: #dcfce7; } .lv.yellow { background: #fef3c7; } .lv.red { background: #fee2e2; }
   td.pc:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
   .ratio { font-size: 11px; margin-left: 4px; color: var(--muted); }
