@@ -363,7 +363,7 @@ $('#mkFetch').onclick = async () => {
 async function start() {
   try {
     const me = await call('/api/whoami');
-    $('#who').textContent = me.email; $('#logout').style.display = ''; S.edit = !!me.edit; loadMarketStatus();
+    $('#who').textContent = '編集者: ' + me.email; $('#logout').style.display = ''; S.edit = !!me.edit; loadMarketStatus();
     S.segs = await call('/api/report-segments');
     $('#group').innerHTML = '<option value="">エリアを選ぶ</option>' + S.segs.map((g) => `<option>${esc(g.group)}</option>`).join('');
     const p = new URLSearchParams(location.hash.slice(1));
