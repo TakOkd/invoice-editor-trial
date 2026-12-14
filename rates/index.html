@@ -36,7 +36,7 @@
   td.pc { cursor: pointer; white-space: nowrap; }
   td.lv-green { background: #dcfce7; } td.lv-yellow { background: #fef3c7; } td.lv-red { background: #fee2e2; }
   .lv { padding: 0 4px; border-radius: 3px; } .lv.green { background: #dcfce7; } .lv.yellow { background: #fef3c7; } .lv.red { background: #fee2e2; }
-  td.pc:hover { background: var(--edit); }
+  td.pc:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
   .ratio { font-size: 11px; margin-left: 4px; color: var(--muted); }
   .ratio.lo { color: #1e40af; } .ratio.hi { color: var(--warn); }
   .pct.def { color: #9ca3af; }
@@ -206,6 +206,8 @@ async function start() {
     loadPace();
   } catch (e) { toast(e.message); }
 }
+// 別のタブ（請求書の画面）で予約を取り込んで戻ってきたら、入り具合を読み直す
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.me) loadPace(); });
 async function loadList(keepSel = true) {
   const j = await call('/api/list');
   S.list = j.facilities; S.defaults = j.defaults;
@@ -230,7 +232,8 @@ async function loadPace() {
     const lb = j.last_booked ? j.last_booked.slice(0, 10) : null;
     const days = lb ? Math.floor((Date.parse(j.today) - Date.parse(lb)) / 86400000) : null;
     $('#paceNote').innerHTML = `値下げのマスの色は予約の入り具合（同じエリア・同じ部屋数の施設の中央値と比べて <span class="lv green">緑</span> 85%以上・<span class="lv yellow">黄</span> 50〜85%・<span class="lv red">赤</span> 50%未満。仲間が3施設未満ならエリア全体と比べる）。`
-      + (lb ? `<span class="${days > 7 ? 'stale' : ''}">予約データは ${lb.replace(/-/g, '/')} の予約まで${days > 7 ? `（${days}日前で止まっています。最近の予約が入っていないので、近い段階ほど実際より低く出ます）` : ''}。</span>` : '');
+      + (lb ? `<span class="${days > 7 ? 'stale' : ''}">予約データは ${lb.replace(/-/g, '/')} の予約まで${days > 7 ? `（${days}日前で止まっています。最近の予約が入っていないので、近い段階ほど実際より低く出ます）` : ''}。</span>` : '')
+      + (j.last_sync ? ` 最後の取り込み ${new Date(j.last_sync).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}（請求書システムで予約を取り込むたびに色も更新されます）。` : '');
     renderList();
   } catch (e) { $('#paceNote').textContent = '予約の入り具合を読めませんでした: ' + e.message; }
 }
