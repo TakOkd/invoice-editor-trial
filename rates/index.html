@@ -42,6 +42,7 @@
   .badge.busy { background: var(--busy); color: #9d174d; }
   #detail { margin-top: 14px; }
   #detail h2 { font-size: 16px; margin: 0 0 2px; }
+  .dhead { display: flex; align-items: center; gap: 12px; }
   .meta { color: var(--muted); margin-bottom: 10px; }
   .panel { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 12px; margin-bottom: 12px; }
   .panel h3 { font-size: 13px; margin: 0 0 8px; }
@@ -273,6 +274,18 @@ function select(id, keepCal = false) {
   if (!keepCal) S.calMonth = 0;
   renderList(); renderDetail(); refreshPreview(); loadHistory();
 }
+// 詳細を閉じる（保存していない変更があれば確かめる）
+function closeDetail() {
+  if (!S.sel) return;
+  if (isDirty() && !confirm('保存していない変更があります。捨てて閉じますか？')) return;
+  S.sel = null; S.form = null;
+  $('#detail').innerHTML = '<div class="empty">上の一覧から施設を選んでください。</div>';
+  $('#savebar').classList.remove('show');
+  renderList();
+  $('#listBox').scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+$('#detail').addEventListener('click', (e) => { if (e.target.id === 'closeDetail') closeDetail(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#login').classList.contains('show')) closeDetail(); });
 function changes() {
   const f = S.sel, out = { patch: {}, busy: null, n: 0 };
   if (!f) return out;
@@ -289,7 +302,7 @@ function renderDetail() {
   const f = S.sel, d = S.defaults, ro = !S.me?.edit ? 'disabled' : '';
   const ph = (k) => `既定 ${d[k]}%`;
   $('#detail').innerHTML = `
-    <h2>${esc(f.name)}</h2>
+    <div class="dhead"><h2>${esc(f.name)}</h2><button id="closeDetail" title="閉じて一覧に戻る（Esc）">× 閉じる</button></div>
     <div class="meta">${esc(f.claude_id)} ・ ${esc(f.area_group)} ・ ${esc(f.ward)} ・ ${esc(f.br_cat)} ・ 料金プラン ${f.plans} 件
       ${f.ref_month ? ` ・ 市場の目安（${esc(f.ref_month)}）平均 ${yen(f.avg_price)} 円 / p75 ${yen(f.p75_price)} 円` : ''}</div>
     <div class="cols">
