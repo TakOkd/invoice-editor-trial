@@ -156,7 +156,7 @@
 <div id="toast"></div>
 <div id="login">
   <form id="loginForm" onsubmit="return false">
-    <b>運営明細・請求書管理システム — ログイン</b>
+    <b>OKAGE マーケティングプラットフォーム — ログイン</b>
     <input type="email" id="loginEmail" placeholder="メールアドレス" autocomplete="username" required>
     <input type="password" id="loginPassword" placeholder="パスワード" autocomplete="current-password">
     <button class="primary" id="passwordLogin">ログイン</button>
@@ -1062,7 +1062,7 @@ async function exportExcel(what) {
   if (!S.month && !['fac'].includes(what)) { toast('先に対象月を開いてください'); return; }
   if (S.pending.size) toast('保存していない変更は Excel に入りません', 5000);
   const ExcelJS = await loadExcel();
-  const wb = new ExcelJS.Workbook(); wb.creator = '運営明細・請求書管理システム'; wb.created = new Date();
+  const wb = new ExcelJS.Workbook(); wb.creator = 'OKAGE マーケティングプラットフォーム'; wb.created = new Date();
   const m = S.month;
   if (what === 'cur') {
     const k = S.sel?.kind;
