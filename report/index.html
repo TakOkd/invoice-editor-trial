@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>マーケティングレポート — 運営明細・請求書管理システム</title>
+<title>マーケティングレポート — OKAGE マーケティングプラットフォーム</title>
 <style>
   :root { --line: #d9dde3; --muted: #6b7280; --warn: #b45309; --bad: #b91c1c; --accent: #1d4ed8; }
   * { box-sizing: border-box; }
@@ -52,7 +52,7 @@
 </head>
 <body>
 <header>
-  <h1>運営明細・請求書管理システム <span class="note">試用版</span></h1>
+  <h1>OKAGE マーケティングプラットフォーム <span class="note">試用版</span></h1>
   <button id="pptBtn" class="primary" disabled title="いま表示しているレポートを PowerPoint（.pptx）で保存します。グラフは PowerPoint で編集できる形で入ります">PPT で保存</button>
   <button id="printBtn" disabled>印刷・PDF</button>
   <span class="note" id="dataNote"></span>
@@ -72,6 +72,8 @@
     <span id="cats" class="cats"></span>
     <label>対象月 <input type="month" id="ym"></label>
     <button id="show" class="primary">表示</button>
+    <span id="mkStatus" class="note"></span>
+    <button id="mkFetch" style="display:none" title="AirROI から市場データ（区 × 寝室数、直近24か月）を取り直します。毎月2日の正午にも自動で取ります。1〜2分かかります。">市場データを取り直す</button>
     <span class="note">集計期間は対象月までの最長12か月（区分の施設に初めて泊まりがあった月から）。予約は「マスター → 売上マスター → 予約CSVの取込」で入れたもの、市場は AirROI です。</span>
   </div>
   <div id="report"><div class="empty">エリアと部屋数と対象月を選んで「表示」を押してください。</div></div>
@@ -83,7 +85,7 @@
     <input type="email" id="loginEmail" placeholder="メールアドレス" autocomplete="username" required>
     <input type="password" id="loginPassword" placeholder="パスワード" autocomplete="current-password">
     <button class="primary" id="passwordLogin">ログイン</button>
-    <span class="note">運営明細・請求書管理システムと同じアカウントです。パスワードが無い人は、メールでログイン用のリンクとコードを受け取れます。</span>
+    <span class="note">OKAGE マーケティングプラットフォームの他の画面と同じアカウントです。パスワードが無い人は、メールでログイン用のリンクとコードを受け取れます。</span>
     <button id="sendLink">メールを送る</button>
     <input id="loginCode" placeholder="メールに届いた6桁のコード" inputmode="numeric" style="display:none">
     <button id="verifyCode" style="display:none">コードでログイン</button>
@@ -113,10 +115,10 @@ const pint = (v) => (v == null || !isFinite(v) ? '—' : Math.round(v * 100) + '
 const signed = (v) => (v >= 0 ? '+' : '') + Math.round(v * 100) + '%';
 function toast(msg, ms = 3500) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = 'none'), ms); }
 
-async function call(path) {
+async function call(path, opt = {}) {
   const { data } = await sb.auth.getSession();
   if (!data.session) { showLogin(); throw new Error('ログインしてください'); }
-  const r = await fetch(FN + path, { headers: { Authorization: 'Bearer ' + data.session.access_token, apikey: PUBLISHABLE_KEY } });
+  const r = await fetch(FN + path, { ...opt, headers: { Authorization: 'Bearer ' + data.session.access_token, apikey: PUBLISHABLE_KEY, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { showLogin(j.error); throw new Error(j.error || 'ログインしてください'); }
   if (!r.ok) throw new Error(j.error || r.status);
@@ -331,10 +333,33 @@ function sectionTexts(S, A, D) {
 
 // ── 表示 ──
 const S = { segs: [], raw: null, A: null, charts: [] };
+// 市場データ（AirROI）の状況。毎月2日 12:00 に Supabase が自動で取る（ma_0012）
+async function loadMarketStatus() {
+  try {
+    const st = await call('/api/market-status');
+    const l = st.last;
+    const when = (t) => t ? new Date(t).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    let t = `市場データ: ${st.latest || 'なし'} まで`;
+    if (l) t += l.finished_at ? `（${when(l.finished_at)} に${l.trigger === 'cron' ? '自動で' : ''}取得${(l.errors || []).length ? `・失敗 ${l.errors.length} 件` : ''}）` : '（取得中…）';
+    if (!st.key) t += '。AirROI のキーが未登録のため、自動取得は止まっています';
+    $('#mkStatus').textContent = t;
+    $('#mkStatus').title = l && (l.errors || []).length ? l.errors.join('\n') : '';
+    $('#mkFetch').style.display = S.edit && st.key ? '' : 'none';
+  } catch (e) { $('#mkStatus').textContent = ''; }
+}
+$('#mkFetch').onclick = async () => {
+  $('#mkFetch').disabled = true; $('#mkStatus').textContent = '市場データを取っています（1〜2分）…';
+  try {
+    const r = await call('/api/market-fetch', { method: 'POST', body: '{}' });
+    toast(`市場データを取りました: ${r.segments} 区分・${r.rows} 行（${r.months || '—'}）${r.errors.length ? `。失敗 ${r.errors.length} 件` : ''}`);
+    if ($('#group').value && S.raw) show();
+  } catch (e) { toast(e.message); }
+  $('#mkFetch').disabled = false; loadMarketStatus();
+};
 async function start() {
   try {
     const me = await call('/api/whoami');
-    $('#who').textContent = me.email; $('#logout').style.display = '';
+    $('#who').textContent = me.email; $('#logout').style.display = ''; S.edit = !!me.edit; loadMarketStatus();
     S.segs = await call('/api/report-segments');
     $('#group').innerHTML = '<option value="">エリアを選ぶ</option>' + S.segs.map((g) => `<option>${esc(g.group)}</option>`).join('');
     const p = new URLSearchParams(location.hash.slice(1));
