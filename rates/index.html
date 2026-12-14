@@ -31,6 +31,7 @@
   .badge { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; background: #eef0f3; color: #374151; margin-right: 2px; }
   .badge.on { background: #dcfce7; color: #166534; }
   .badge.warn { background: #fde7c7; color: var(--warn); }
+  .pct.def { color: var(--muted); }
   .badge.busy { background: var(--busy); color: #9d174d; }
   #detail { margin-top: 14px; }
   #detail h2 { font-size: 16px; margin: 0 0 2px; }
@@ -84,11 +85,14 @@
     <label class="note"><input type="checkbox" id="onlyOn"> CSV に出す施設だけ</label>
     <label class="note"><input type="checkbox" id="showEnded"> 管理終了も出す</label>
     <span class="note" id="count"></span>
+    <span class="note">値下げは CSV を出した日から数えた日数で掛かります（181日以上先は下げない・繁忙月は下げない）。薄い字は既定の値。</span>
   </div>
   <div id="listBox">
     <table>
       <thead><tr><th>施設名</th><th>管理番号</th><th>エリア</th><th>区</th><th>部屋</th><th>CSV</th>
-        <th class="num">基本料金</th><th class="num">市場平均</th><th class="num">市場p75</th><th>繁忙月</th><th class="num">料金プラン</th><th>最後に直した人</th></tr></thead>
+        <th class="num">基本料金</th><th class="num" title="金・土と祝前日の上乗せ">休前日</th>
+        <th class="num" title="CSV を出した日から数えて 180〜91日前の値下げ">180〜91日前</th><th class="num" title="90〜31日前の値下げ">90〜31日前</th><th class="num" title="30日前〜当日の値下げ">30日前〜当日</th>
+        <th class="num">市場平均</th><th class="num">市場p75</th><th>繁忙月</th><th class="num">料金プラン</th><th>最後に直した人</th></tr></thead>
       <tbody id="list"></tbody>
     </table>
   </div>
@@ -193,6 +197,13 @@ async function loadList(keepSel = true) {
   if (keepSel && S.sel) select(S.sel.id, true);
 }
 function busyText(b) { const ms = Object.keys(b || {}).map(Number).sort((x, y) => x - y); return ms.length ? ms.map((m) => m + '月').join('・') : ''; }
+// 施設ごとの%。空欄は既定を薄く出す（0 は「下げない」）
+function pct(f, k, sign) {
+  const own = f[k] != null && f[k] !== '', v = own ? Number(f[k]) : S.defaults[k];
+  if (v == null) return '';
+  const t = v === 0 ? (sign < 0 ? '下げない' : '0%') : (sign < 0 ? '−' : '+') + v + '%';
+  return `<span class="pct ${own ? '' : 'def'}" title="${own ? 'この施設の値' : '既定'}">${t}</span>`;
+}
 function renderList() {
   const q = $('#q').value.trim().toLowerCase(), area = $('#area').value, onlyOn = $('#onlyOn').checked, ended = $('#showEnded').checked;
   const rows = S.list.filter((f) => (ended || !f.ended) && (!onlyOn || f.csv_on) && (!area || f.area_group === area)
@@ -207,11 +218,13 @@ function renderList() {
       <td>${esc(f.name)} ${f.ended ? '<span class="badge">管理終了</span>' : ''} ${warn.join('')}</td>
       <td>${esc(f.claude_id)}</td><td>${esc(f.area_group)}</td><td>${esc(f.ward)}</td><td>${esc(f.br_cat)}</td>
       <td>${f.csv_on ? '<span class="badge on">出す</span>' : ''}</td>
-      <td class="num">${yen(f.base_price)}</td><td class="num">${yen(f.avg_price)}</td><td class="num">${yen(f.p75_price)}</td>
+      <td class="num">${yen(f.base_price)}</td><td class="num">${pct(f, 'holiday_pct', 1)}</td>
+      <td class="num">${pct(f, 'lt_down_180', -1)}</td><td class="num">${pct(f, 'lt_down_90', -1)}</td><td class="num">${pct(f, 'lt_down_30', -1)}</td>
+      <td class="num">${yen(f.avg_price)}</td><td class="num">${yen(f.p75_price)}</td>
       <td>${busyText(f.busy) ? `<span class="badge busy">${busyText(f.busy)}</span>` : ''}</td>
       <td class="num">${f.plans || ''}</td>
       <td class="note">${esc(f.updated_by || '')}</td></tr>`;
-  }).join('') || '<tr><td colspan="12" class="empty">当てはまる施設がありません。</td></tr>';
+  }).join('') || '<tr><td colspan="16" class="empty">当てはまる施設がありません。</td></tr>';
 }
 ['q', 'area', 'onlyOn', 'showEnded'].forEach((id) => $('#' + id).addEventListener('input', renderList));
 $('#list').addEventListener('click', (e) => {
