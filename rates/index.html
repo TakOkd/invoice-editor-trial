@@ -249,7 +249,11 @@ async function loadPace() {
     S.paceInfo = j;
     const lb = j.last_booked ? j.last_booked.slice(0, 10) : null;
     const days = lb ? Math.floor((Date.parse(j.today) - Date.parse(lb)) / 86400000) : null;
-    $('#paceNote').innerHTML = `値下げのマスの色は予約の入り具合（同じエリア・同じ部屋数の施設の中央値と比べて <span class="lv green">緑</span> 85%以上・<span class="lv yellow">黄</span> 50〜85%・<span class="lv red">赤</span> 50%未満。仲間が3施設未満ならエリア全体と比べる）。`
+    const th = {}; for (const r of j.rows) if (r.th_green != null) th[r.stage] = r;
+    const pp = (x) => Math.round(Number(x) * 100);
+    const thTxt = [['s30', '30日前〜当日'], ['s90', '90〜31日前'], ['s180', '180〜91日前']].filter(([k]) => th[k])
+      .map(([k, l]) => `${l} <span class="lv green">緑</span> ${pp(th[k].th_green)}%以上・<span class="lv yellow">黄</span> ${pp(th[k].th_yellow)}%以上・<span class="lv red">赤</span> それ未満`).join(' / ');
+    $('#paceNote').innerHTML = `値下げのマスの色は予約で埋まった割合（稼働率）。${thTxt}。`
       + (lb ? `<span class="${days > 7 ? 'stale' : ''}">予約データは ${lb.replace(/-/g, '/')} の予約まで${days > 7 ? `（${days}日前で止まっています。最近の予約が入っていないので、近い段階ほど実際より低く出ます）` : ''}。</span>` : '')
       + (j.last_sync ? ` 最後の取り込み ${new Date(j.last_sync).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}（AirHost の予約 CSV を取り込むたびに色も更新されます）。` : '');
     renderList();
@@ -260,12 +264,12 @@ function paceAttr(f, k) {
   const r = S.pace[f.id]?.[STAGE_OF[k]];
   if (!r || !r.level) return '';
   const pc = (x) => x == null ? '-' : Math.round(Number(x) * 100) + '%';
-  return ` lv-${r.level}" title="予約 ${r.booked}/${r.avail}泊（${pc(r.occ)}）・比べた相手の中央値 ${pc(r.peer_occ)}（${r.peer_n}施設）`;
+  return ` lv-${r.level}" title="予約 ${r.booked}/${r.avail}泊（稼働率 ${pc(r.occ)}）・緑 ${pc(r.th_green)}以上／黄 ${pc(r.th_yellow)}以上・参考: 同じエリア・部屋数の中央値 ${pc(r.peer_occ)}（${r.peer_n}施設）`;
 }
 function paceLine(f) {
   const p = S.pace[f.id]; if (!p) return '';
   const pc = (x) => x == null ? '-' : Math.round(Number(x) * 100) + '%';
-  const one = (st, label) => { const r = p[st]; if (!r) return ''; return `<span class="lv ${r.level || ''}">${label}: 予約 ${pc(r.occ)}（相手 ${pc(r.peer_occ)}）</span>`; };
+  const one = (st, label) => { const r = p[st]; if (!r) return ''; return `<span class="lv ${r.level || ''}">${label}: 稼働率 ${pc(r.occ)}（参考: 相手 ${pc(r.peer_occ)}）</span>`; };
   return `<div class="meta">予約の入り具合 ${one('s30', '30日前〜当日')} ${one('s90', '90〜31日前')} ${one('s180', '180〜91日前')}</div>`;
 }
 function renderLastExport(e) {
