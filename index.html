@@ -100,6 +100,10 @@
   #login.show { display: flex; }
   #login form { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 24px 28px; width: 380px; display: grid; gap: 10px; }
   #login input { padding: 6px 8px; }
+  #setpw { position: fixed; inset: 0; background: rgba(246,247,249,.96); display: none; align-items: center; justify-content: center; z-index: 11; }
+  #setpw.show { display: flex; }
+  #setpw form { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 24px 28px; width: 380px; display: grid; gap: 10px; }
+  #setpw input { padding: 6px 8px; }
   #toast { position: fixed; right: 16px; top: 60px; background: #111827; color: #fff; padding: 8px 12px; border-radius: 6px; display: none; z-index: 5; max-width: 420px; }
 </style>
 </head>
@@ -107,6 +111,7 @@
 <header>
   <h1>OKAGE マーケティングプラットフォーム <span class="note">試用版</span></h1>
   <span class="who" id="who"></span>
+  <button id="setPwBtn" style="display:none">パスワード変更</button>
   <button id="logout" style="display:none">ログアウト</button>
 </header>
 <nav id="area">
@@ -166,11 +171,23 @@
     <input type="email" id="loginEmail" placeholder="メールアドレス" autocomplete="username" required>
     <input type="password" id="loginPassword" placeholder="パスワード" autocomplete="current-password">
     <button class="primary" id="passwordLogin">ログイン</button>
-    <span class="note">パスワードが無い人は、メールでログイン用のリンクを受け取れます（このブラウザで開いてください）。</span>
-    <button id="sendLink">メールを送る</button>
+    <span class="note">初めての人・パスワードを忘れた人は、メールアドレスを入れて下のボタンを押してください。届いたメールのリンクから入ると、パスワードを決める画面が出ます（どのブラウザで開いてもかまいません）。</span>
+    <button id="sendLink">初めて／忘れた：メールでパスワードを決める</button>
     <input id="loginCode" placeholder="メールに届いた6桁のコード（リンクを押した場合は不要）" inputmode="numeric" style="display:none">
     <button id="verifyCode" style="display:none">コードでログイン</button>
     <span class="note" id="loginMsg"></span>
+  </form>
+</div>
+<div id="setpw">
+  <form onsubmit="return false">
+    <b>パスワードを決める</b>
+    <span class="note">次からは、メールアドレスとこのパスワードだけで、どのブラウザからでもログインできます（メールは要りません）。8 文字以上にしてください。</span>
+    <input type="email" id="setPwEmail" autocomplete="username" readonly>
+    <input type="password" id="setPw1" placeholder="新しいパスワード" autocomplete="new-password">
+    <input type="password" id="setPw2" placeholder="もう一度" autocomplete="new-password">
+    <button class="primary" id="setPwSave">このパスワードにする</button>
+    <button id="setPwLater">あとで</button>
+    <span class="note" id="setPwMsg"></span>
   </form>
 </div>
 
@@ -226,7 +243,10 @@ $('#passwordLogin').onclick = async () => {
   $('#passwordLogin').disabled = true;
   const { error } = await sb.auth.signInWithPassword({ email, password });
   $('#passwordLogin').disabled = false; $('#loginPassword').value = '';
+  if (error && /invalid login credentials/i.test(error.message)) { $('#loginMsg').textContent = 'メールアドレスかパスワードが違います。まだパスワードを決めていない人・忘れた人は、下のボタンでメールを受け取ってください。'; return; }
   if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
+  sessionStorage.setItem('pwLater', '1');   // パスワードで入れた人には「パスワードを決める」を出さない
+  sb.auth.updateUser({ data: { pw_set: true } }).catch(() => {});
   $('#login').classList.remove('show');   // 月を開くのは onAuthStateChange（SIGNED_IN）
 };
 $('#loginPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#passwordLogin').click(); });
@@ -241,7 +261,7 @@ $('#sendLink').onclick = async () => {
   if (error && (error.status === 429 || /rate limit/i.test(error.message))) { $('#loginMsg').textContent = 'メールを送れる回数の上限に達しました（1 時間に数通まで）。1 時間ほど待ってからもう一度送ってください。いったんログインできたこのブラウザなら、次からはメールなしで開けます。'; return; }
   if (error) { $('#loginMsg').textContent = '送れませんでした: ' + error.message; return; }
   // メールの文面は Supabase の既定（リンクだけ。コードは載らない）。文面を変えるには独自の SMTP が要る
-  $('#loginMsg').textContent = 'メールを送りました。届いたメール「Your sign-in link」の「Sign in」を押すと、この画面に戻ってログインします。リンクは 1 回だけ使えて、すぐに切れます。';
+  $('#loginMsg').textContent = 'メールを送りました。届いたメール「Your sign-in link」の「Sign in」を押すと、パスワードを決める画面が開きます。決めたら、このページでもメールアドレスとパスワードでログインできます。リンクは 1 回だけ使えます。';
 };
 $('#verifyCode').onclick = async () => {
   const { error } = await sb.auth.verifyOtp({ email: $('#loginEmail').value.trim().toLowerCase(), token: $('#loginCode').value.trim(), type: 'email' });
@@ -249,6 +269,28 @@ $('#verifyCode').onclick = async () => {
   $('#login').classList.remove('show');   // 月は onAuthStateChange（SIGNED_IN）で、ロールを読んでから開く
 };
 $('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+// パスワードを決める（メールのリンクで入った人・まだ決めていない人に出す。ヘッダーの「パスワード変更」からも開く）
+async function openSetPw(force) {
+  const { data } = await sb.auth.getUser(); const u = data?.user; if (!u) return;
+  if (!force && (u.user_metadata?.pw_set || sessionStorage.getItem('pwLater'))) return;
+  $('#setPwEmail').value = u.email || ''; $('#setPw1').value = ''; $('#setPw2').value = ''; $('#setPwMsg').textContent = '';
+  $('#setpw').classList.add('show'); $('#setPw1').focus();
+}
+$('#setPwBtn').onclick = () => openSetPw(true);
+$('#setPwLater').onclick = () => { sessionStorage.setItem('pwLater', '1'); $('#setpw').classList.remove('show'); };
+$('#setPwSave').onclick = async () => {
+  const p1 = $('#setPw1').value, p2 = $('#setPw2').value;
+  if (p1.length < 8) { $('#setPwMsg').textContent = '8 文字以上にしてください。'; return; }
+  if (p1 !== p2) { $('#setPwMsg').textContent = '2 つのパスワードが違います。'; return; }
+  $('#setPwSave').disabled = true;
+  const { error } = await sb.auth.updateUser({ password: p1, data: { pw_set: true } });
+  $('#setPwSave').disabled = false; $('#setPw1').value = ''; $('#setPw2').value = '';
+  if (error && /different from the old/i.test(error.message)) { $('#setPwMsg').textContent = '今と同じパスワードです。別のものにしてください。'; return; }
+  if (error && /weak|short|characters/i.test(error.message)) { $('#setPwMsg').textContent = 'このパスワードは使えません。もっと長く・推測されにくいものにしてください。'; return; }
+  if (error) { $('#setPwMsg').textContent = '保存できませんでした: ' + error.message; return; }
+  $('#setpw').classList.remove('show'); toast('パスワードを決めました。次からはメールアドレスとパスワードでログインできます。', 6000);
+};
+$('#setPw2').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#setPwSave').click(); });
 
 const S = { month: null, data: null, lines: null, report: null, fac: null, sales: null, imports: null, imp: null, dirty: new Map(), tab: 'st', sel: null, doc: null, pending: new Map() };
 // pending: key `${section}|${ref}` → { section, ref, values: {field: newValue}, base: {field: oldValue} }
@@ -1464,19 +1506,19 @@ function applyRoles(w) {
 }
 const startMonth = () => Promise.resolve(openMonth(false)).catch(() => {}).then(goHash).catch((e) => toast('開けませんでした: ' + e.message, 6000));
 if (REMOTE) {
-  $('#logout').style.display = '';
+  $('#logout').style.display = ''; $('#setPwBtn').style.display = '';
   const { data } = await sb.auth.getSession();
   // 料金表（市場分析側の画面。rates/ に置く）は rates_view のロールがある人にだけ出す
   // ロールを先に読んでから月を開く（料金表だけの人は ② を読みに行かない）
   const begin = () => api('/api/whoami').then(applyRoles).catch(() => {}).then(startMonth);
-  if (data.session) begin();
+  if (data.session) { begin(); openSetPw(false); }
   else if (AUTH_ERR) {
     history.replaceState(null, '', location.pathname + location.search);
     showLogin(AUTH_ERR === 'otp_expired'
       ? 'このリンクはもう使えません（1 回使うと切れます）。前に押したときに、別のブラウザやメールアプリの中でログインした可能性があります。もう一度「メールを送る」を押し、届いたリンクを右クリックでコピーして、この画面と同じブラウザのアドレス欄に貼って開いてください。'
       : 'ログインできませんでした（' + AUTH_ERR + '）。もう一度「メールを送る」を押してください。');
   } else showLogin();
-  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') { $('#login').classList.remove('show'); begin(); } });
+  sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') { $('#login').classList.remove('show'); begin(); setTimeout(() => openSetPw(false), 0); } });
 } else {
   startMonth();
 }
