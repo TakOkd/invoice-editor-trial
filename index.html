@@ -182,6 +182,8 @@ const SUPABASE_URL = 'https://ehevchnnbschvgraxitn.supabase.co';
 const PUBLISHABLE_KEY = 'sb_publishable_VeKYS5gkeiZ0e1zfwA2zDw_wvxwV4sa';
 const REMOTE = !/^(127\.0\.0\.1|localhost)$/.test(location.hostname) || new URLSearchParams(location.search).has('remote');
 let sb = null;
+// メールのリンクが使えなかったとき、Supabase は #error_code=otp_expired などを付けて戻す（createClient が消す前に読む）
+const AUTH_ERR = /error_code=([^&]+)/.exec(location.hash)?.[1] || '';
 if (REMOTE) {
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
   sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
@@ -1467,7 +1469,13 @@ if (REMOTE) {
   // 料金表（市場分析側の画面。rates/ に置く）は rates_view のロールがある人にだけ出す
   // ロールを先に読んでから月を開く（料金表だけの人は ② を読みに行かない）
   const begin = () => api('/api/whoami').then(applyRoles).catch(() => {}).then(startMonth);
-  if (data.session) begin(); else showLogin();
+  if (data.session) begin();
+  else if (AUTH_ERR) {
+    history.replaceState(null, '', location.pathname + location.search);
+    showLogin(AUTH_ERR === 'otp_expired'
+      ? 'このリンクはもう使えません（1 回使うと切れます）。前に押したときに、別のブラウザやメールアプリの中でログインした可能性があります。もう一度「メールを送る」を押し、届いたリンクを右クリックでコピーして、この画面と同じブラウザのアドレス欄に貼って開いてください。'
+      : 'ログインできませんでした（' + AUTH_ERR + '）。もう一度「メールを送る」を押してください。');
+  } else showLogin();
   sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') { $('#login').classList.remove('show'); begin(); } });
 } else {
   startMonth();
