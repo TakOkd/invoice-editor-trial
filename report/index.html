@@ -637,9 +637,14 @@ $('#verifyCode').onclick = async () => {
   if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
   $('#login').classList.remove('show'); start();
 };
-$('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$('#logout').onclick = async () => { await sb.auth.signOut(); location.href = location.pathname + '?login'; };
 
-const { data } = await sb.auth.getSession();
+// 一旦全開放（2026-12-21 大門さん指示）: ログインしていなければ共用のゲストで自動で入る。?login を付けて開くと通常のログイン画面。
+// 戻すときは public.editors の guest@invoice-editor.test を active=false にして、この自動ログインを消す
+const GUEST = { email: 'guest@invoice-editor.test', password: 'Dw5m67V3DhWfXY_s8O7uCMVP' };
+const guestLogin = async () => { if (new URLSearchParams(location.search).has('login')) return; await sb.auth.signInWithPassword(GUEST).catch(() => {}); };
+let { data } = await sb.auth.getSession();
+if (!data.session) { await guestLogin(); ({ data } = await sb.auth.getSession()); }
 if (data.session) start(); else showLogin();
 </script>
 </body>

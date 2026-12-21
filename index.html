@@ -207,6 +207,10 @@ if (REMOTE) {
   sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true, lock: async (_name, _timeout, fn) => fn() } });
 }
 const $ = (s, el = document) => el.querySelector(s);
+// 一旦全開放（2026-12-21 大門さん指示）: ログインしていなければ共用のゲストで自動で入る。?login を付けて開くと通常のログイン画面。
+// 戻すときは public.editors の guest@invoice-editor.test を active=false にして、この自動ログインを消す
+const GUEST = { email: 'guest@invoice-editor.test', password: 'Dw5m67V3DhWfXY_s8O7uCMVP' };
+const guestLogin = async () => { if (new URLSearchParams(location.search).has('login')) return; await sb.auth.signInWithPassword(GUEST).catch(() => {}); };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const yen = (n) => (n == null || n === '' ? '' : Number(n).toLocaleString('ja-JP'));
 const NUM = new Set(['guestCount', 'roomFare', 'cleaningFee', 'received', 'nights', 'unitPrice', 'qty', 'amountExcl', 'amount', 'tax', 'commissionExcl']);
@@ -269,7 +273,7 @@ $('#verifyCode').onclick = async () => {
   if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
   $('#login').classList.remove('show');   // 月は onAuthStateChange（SIGNED_IN）で、ロールを読んでから開く
 };
-$('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$('#logout').onclick = async () => { await sb.auth.signOut(); location.href = location.pathname + '?login'; };
 // パスワードを決める（メールのリンクで入った人・まだ決めていない人に出す。ヘッダーの「パスワード変更」からも開く）
 async function openSetPw(force) {
   const { data } = await sb.auth.getUser(); const u = data?.user; if (!u) return;
@@ -1510,8 +1514,10 @@ if (REMOTE) {
   $('#logout').style.display = ''; $('#setPwBtn').style.display = '';
   // 10 秒たっても読み込みが進まないときは案内を出す
   const slow = setTimeout(() => showLogin('読み込みが止まっています。このサイトを開いている他のタブをすべて閉じてから、このページを再読み込みしてください。'), 10000);
-  const { data } = await sb.auth.getSession();
+  let { data } = await sb.auth.getSession();
+  if (!data.session && !AUTH_ERR) { await guestLogin(); ({ data } = await sb.auth.getSession()); }
   clearTimeout(slow);
+  if (data.session?.user?.email === GUEST.email) $('#setPwBtn').style.display = 'none';
   // 料金表（市場分析側の画面。rates/ に置く）は rates_view のロールがある人にだけ出す
   // ロールを先に読んでから月を開く（料金表だけの人は ② を読みに行かない）
   const begin = () => api('/api/whoami').then(applyRoles).catch(() => {}).then(startMonth);
