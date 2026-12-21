@@ -23,6 +23,13 @@
   .wrap { padding: 12px 16px 60px; max-width: 1280px; }
   .cats { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 2px 8px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; }
   .cats label { display: inline-flex; gap: 3px; align-items: center; white-space: nowrap; }
+  .facpick { margin: -4px 0 10px; font-size: 13px; }
+  .facpick summary { cursor: pointer; color: var(--muted, #6b7280); }
+  .facpick .grp { margin: 6px 0 0 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+  .facpick .grp b { min-width: 48px; }
+  .facpick label { display: inline-flex; gap: 3px; align-items: center; white-space: nowrap; }
+  .facpick label.off { color: #9ca3af; text-decoration: line-through; }
+  @media print { .facpick { display: none; } }
   .filter { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
   .slide { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; margin-bottom: 14px; }
   .slide h2 { font-size: 17px; margin: 0 0 2px; }
@@ -80,6 +87,7 @@
     <button id="mkFetch" style="display:none" title="AirROI から市場データ（区 × 寝室数、直近24か月）を取り直します。毎月2日の正午にも自動で取ります。1〜2分かかります。">市場データを取り直す</button>
     <span class="note">集計期間は対象月までの最長12か月（区分の施設に初めて泊まりがあった月から）。予約は「マスター → 売上マスター → 予約CSVの取込」で入れたもの、市場は AirROI です。</span>
   </div>
+  <div id="facPick" class="facpick"></div>
   <div id="report"><div class="empty">エリアと部屋数と対象月を選んで「表示」を押してください。</div></div>
 </div>
 <div id="toast"></div>
@@ -109,7 +117,7 @@ const SUPABASE_URL = 'https://ehevchnnbschvgraxitn.supabase.co';
 const PUBLISHABLE_KEY = 'sb_publishable_VeKYS5gkeiZ0e1zfwA2zDw_wvxwV4sa';
 const FN = SUPABASE_URL + '/functions/v1/rates-editor';
 const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-const sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true, lock: async (_n, _t, fn) => fn() } });
+const sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -120,9 +128,7 @@ const signed = (v) => (v >= 0 ? '+' : '') + Math.round(v * 100) + '%';
 function toast(msg, ms = 3500) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = 'none'), ms); }
 
 async function call(path, opt = {}) {
-  let { data } = await sb.auth.getSession();
-  // 別のタブが古いログインを片付けたときなどに消えていたら、ゲストで入り直す
-  if (!data.session) { await guestLogin(); ({ data } = await sb.auth.getSession()); }
+  const { data } = await sb.auth.getSession();
   if (!data.session) { showLogin(); throw new Error('ログインしてください'); }
   const r = await fetch(FN + path, { ...opt, headers: { Authorization: 'Bearer ' + data.session.access_token, apikey: PUBLISHABLE_KEY, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } });
   const j = await r.json().catch(() => ({}));
@@ -338,7 +344,11 @@ function sectionTexts(S, A, D) {
 }
 
 // ── 表示 ──
-const S = { segs: [], raw: null, A: null, charts: [] };
+const S = { segs: [], raw: null, full: null, A: null, charts: [] };
+// レポートから外す施設（管理番号）。このブラウザに覚えておく
+const EXCL_KEY = 'okage.report.exclude';
+const EXCL = new Set((() => { try { return JSON.parse(localStorage.getItem(EXCL_KEY) || '[]'); } catch { return []; } })());
+const saveExcl = () => localStorage.setItem(EXCL_KEY, JSON.stringify([...EXCL]));
 // 市場データ（AirROI）の状況。毎月2日 12:00 に Supabase が自動で取る（ma_0012）
 async function loadMarketStatus() {
   try {
@@ -400,9 +410,32 @@ async function show() {
     // 1区分だけならその区分を、それ以外はエリアごと取って選んだ区分に絞る
     S.raw = await call('/api/report?' + new URLSearchParams(cats.length === 1 ? { group, cat } : { group }));
     if (cats.length > 1) { S.raw.facilities = S.raw.facilities.filter((f) => cats.includes(f.br_cat)); S.raw.cat = cat; }
-    S.A = aggregate(S.raw, ym);
-    render();
+    S.full = S.raw;
+    applyPick();
   } catch (e) { $('#report').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+// 含める施設を選び直したら、取り直さずに集計し直す
+function applyPick() {
+  const ym = $('#ym').value;
+  S.raw = { ...S.full, facilities: S.full.facilities.filter((f) => !EXCL.has(f.claude_id)) };
+  S.A = aggregate(S.raw, ym);
+  render();
+  renderPick();
+}
+function renderPick() {
+  const el = $('#facPick'), fs = S.full?.facilities || [];
+  if (!fs.length) { el.innerHTML = ''; return; }
+  const open = el.querySelector('details')?.open;
+  const n = fs.filter((f) => !EXCL.has(f.claude_id)).length;
+  const cats = [...new Set(fs.map((f) => f.br_cat || ''))].sort();
+  el.innerHTML = `<details ${open ? 'open' : ''}><summary>レポートに含める施設 <b>${n}</b> / ${fs.length}室${n < fs.length ? `（${fs.length - n}室を外しています）` : ''}</summary>`
+    + cats.map((c) => `<div class="grp"><b>${esc(c || 'BR区分なし')}</b>${fs.filter((f) => (f.br_cat || '') === c).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ja'))
+      .map((f) => `<label class="${EXCL.has(f.claude_id) ? 'off' : ''}" title="${esc(f.claude_id)}・${esc(f.ward || '')}"><input type="checkbox" value="${esc(f.claude_id)}" ${EXCL.has(f.claude_id) ? '' : 'checked'}>${esc(f.name)}</label>`).join('')}</div>`).join('')
+    + `<div class="grp"><a href="#" data-all="1">すべて含める</a><a href="#" data-all="0">すべて外す</a><span class="note">外した施設は、このブラウザで次に開いたときも外れたままです。</span></div></details>`;
+  el.querySelectorAll('input').forEach((x) => x.onchange = () => { x.checked ? EXCL.delete(x.value) : EXCL.add(x.value); saveExcl(); applyPick(); });
+  el.querySelectorAll('[data-all]').forEach((a) => a.onclick = (e) => { e.preventDefault();
+    for (const f of fs) a.dataset.all === '1' ? EXCL.delete(f.claude_id) : EXCL.add(f.claude_id); saveExcl(); applyPick(); });
 }
 
 function title() { const r = S.raw; return `${r.group}${r.cat ? '　／　' + r.cat.split(',').join('・') : '　エリア全体'}`; }
@@ -639,14 +672,9 @@ $('#verifyCode').onclick = async () => {
   if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
   $('#login').classList.remove('show'); start();
 };
-$('#logout').onclick = async () => { await sb.auth.signOut(); location.href = location.pathname + '?login'; };
+$('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 
-// 一旦全開放（2026-12-21 大門さん指示）: ログインしていなければ共用のゲストで自動で入る。?login を付けて開くと通常のログイン画面。
-// 戻すときは public.editors の guest@invoice-editor.test を active=false にして、この自動ログインを消す
-const GUEST = { email: 'guest@invoice-editor.test', password: 'Dw5m67V3DhWfXY_s8O7uCMVP' };
-const guestLogin = async () => { if (new URLSearchParams(location.search).has('login')) return; await sb.auth.signInWithPassword(GUEST).catch(() => {}); };
-let { data } = await sb.auth.getSession();
-if (!data.session) { await guestLogin(); ({ data } = await sb.auth.getSession()); }
+const { data } = await sb.auth.getSession();
 if (data.session) start(); else showLogin();
 </script>
 </body>

@@ -40,6 +40,12 @@
   .legend caption { text-align: left; padding-bottom: 2px; }
   .legend th, .legend td { position: static; background: none; border: 1px solid var(--line); padding: 2px 8px; font-weight: normal; text-align: right; white-space: nowrap; }
   .legend th:first-child { text-align: left; }
+  td.pc .occ { display: block; font-size: 10px; color: #374151; line-height: 1.2; }
+  td.pick, th.pick { width: 22px; text-align: center; padding-left: 4px; padding-right: 4px; }
+  #bulk { display: none; gap: 6px; align-items: center; flex-wrap: wrap; padding: 6px 10px; margin: 4px 0; background: var(--busy); border: 1px solid #f9a8d4; border-radius: 6px; font-size: 13px; }
+  #bulk.show { display: flex; }
+  #bulk input[type=text] { width: 90px; text-align: right; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; }
+  #bulk input[type=date] { padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; }
   .stale { color: var(--bad) !important; font-weight: 600; }
   td.pc { cursor: pointer; white-space: nowrap; }
   /* 行を選んだ・カーソルを合わせたときも色は残す */
@@ -126,9 +132,20 @@
   <div class="note" style="margin:2px 0 0"><div id="paceNote"></div>
     <a href="../#simp" target="_blank" rel="noopener" title="「マスター」→「売上マスター」の「予約CSVの取込」で入れます。AirHost からは、今日から半年先までのチェックインを含めて書き出してください。取り込んで戻ってくると色が更新されます。">予約 CSV を取り込む ↗</a></div>
   <div style="height:6px"></div>
+  <div id="bulk">
+    <b>選んだ <span id="bulkN">0</span> 施設の繁忙日</b>
+    <input type="date" id="bkFrom"> 〜 <input type="date" id="bkTo" title="1日だけなら空欄">
+    <label><input type="radio" name="bkMode" value="yen" checked> 金額</label>
+    <label><input type="radio" name="bkMode" value="pct"> 基本料金の</label>
+    <input type="text" id="bkVal" inputmode="numeric" placeholder="円 または %">
+    <span class="note" id="bkHint">（全施設に同じ金額）</span>
+    <button id="bkAdd" class="primary">入れて保存</button>
+    <button id="bkDel">この期間の繁忙日を消して保存</button>
+    <button id="bkClear">選ぶのをやめる</button>
+  </div>
   <div id="listBox">
     <table>
-      <thead><tr><th>施設名</th><th>管理番号</th><th>エリア</th><th>区</th><th>部屋</th><th>CSV</th>
+      <thead><tr><th class="pick"><input type="checkbox" id="pickAll" title="表示している施設をまとめて選ぶ（繁忙日の一括編集）"></th><th>施設名</th><th>管理番号</th><th>エリア</th><th>区</th><th>部屋</th><th>CSV</th>
         <th class="num" title="181日以上先の平日（値下げなし）。実際の日はこれに区の季節指数が掛かる。右の%は市場平均に対する割合">基本料金<br><span class="note">181日〜・市場平均比</span></th><th class="num" title="金・土と祝前日の上乗せ">休前日</th>
         <th class="num" title="CSV を出した日から数えて 180〜91日前の値下げ">180〜91日前</th><th class="num" title="90〜31日前の値下げ">90〜31日前</th><th class="num" title="30日前〜当日の値下げ">30日前〜当日</th>
         <th class="num">市場平均</th><th class="num">市場p75</th><th>繁忙日</th><th class="num">料金プラン</th><th>最後に直した人</th></tr></thead>
@@ -166,7 +183,7 @@ const SUPABASE_URL = 'https://ehevchnnbschvgraxitn.supabase.co';
 const PUBLISHABLE_KEY = 'sb_publishable_VeKYS5gkeiZ0e1zfwA2zDw_wvxwV4sa';
 const FN = SUPABASE_URL + '/functions/v1/rates-editor';
 const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-const sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true, lock: async (_n, _t, fn) => fn() } });
+const sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -174,9 +191,7 @@ const yen = (n) => (n == null || n === '' ? '' : Number(n).toLocaleString('ja-JP
 function toast(msg, ms = 3500) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = 'none'), ms); }
 
 async function call(path, body, raw = false) {
-  let { data } = await sb.auth.getSession();
-  // 別のタブが古いログインを片付けたときなどに消えていたら、ゲストで入り直す
-  if (!data.session) { await guestLogin(); ({ data } = await sb.auth.getSession()); }
+  const { data } = await sb.auth.getSession();
   if (!data.session) { showLogin(); throw new Error('ログインしてください'); }
   const headers = { Authorization: 'Bearer ' + data.session.access_token, apikey: PUBLISHABLE_KEY };
   if (body) headers['Content-Type'] = 'application/json';
@@ -213,10 +228,10 @@ $('#verifyCode').onclick = async () => {
   if (error) { $('#loginMsg').textContent = 'ログインできませんでした: ' + error.message; return; }
   $('#login').classList.remove('show'); start();
 };
-$('#logout').onclick = async () => { await sb.auth.signOut(); location.href = location.pathname + '?login'; };
+$('#logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 
 // ── 状態 ──
-const S = { me: null, list: [], defaults: {}, pace: {}, paceInfo: null, sel: null, form: null, preview: null, calMonth: 0, previewTimer: null };
+const S = { pick: new Set(), rows: [], me: null, list: [], defaults: {}, pace: {}, paceInfo: null, sel: null, form: null, preview: null, calMonth: 0, previewTimer: null };
 const FIELDS = ['csv_on', 'base_price', 'holiday_pct', 'lt_down_180', 'lt_down_90', 'lt_down_30', 'memo'];
 const LABEL = { csv_on: 'CSV に出す', base_price: '基本料金', holiday_pct: '休前日%', lt_down_180: '180日前の値下げ%', lt_down_90: '90日前の値下げ%', lt_down_30: '30日前の値下げ%', memo: 'メモ' };
 const COL_JA = { ...LABEL };
@@ -277,6 +292,12 @@ function paceAttr(f, k) {
   const pc = (x) => x == null ? '-' : Math.round(Number(x) * 100) + '%';
   return ` lv-${r.level}" title="予約 ${r.booked}/${r.avail}泊（稼働率 ${pc(r.occ)}）・緑 ${pc(r.th_green)}以上／黄 ${pc(r.th_yellow)}以上・参考: 同じエリア・部屋数の中央値 ${pc(r.peer_occ)}（${r.peer_n}施設）`;
 }
+// 色のマスに、その期間の稼働率を小さく添える（値下げの%と混ざらないよう「稼働」と付けて別の行に）
+function occTag(f, k) {
+  const r = S.pace[f.id]?.[STAGE_OF[k]];
+  if (!r || r.occ == null) return '';
+  return `<span class="occ">稼働 ${Math.round(Number(r.occ) * 100)}%</span>`;
+}
 function paceLine(f) {
   const p = S.pace[f.id]; if (!p) return '';
   const pc = (x) => x == null ? '-' : Math.round(Number(x) * 100) + '%';
@@ -320,6 +341,7 @@ function renderList() {
   const q = $('#q').value.trim().toLowerCase(), area = $('#area').value, br = $('#br').value, onlyOn = $('#onlyOn').checked, ended = $('#showEnded').checked;
   const rows = S.list.filter((f) => (ended || !f.ended) && (!onlyOn || f.csv_on) && (!area || f.area_group === area) && (!br || f.br_cat === br)
     && (!q || [f.name, f.claude_id, f.area_group, f.ward].join(' ').toLowerCase().includes(q)));
+  S.rows = rows;
   $('#count').textContent = `${rows.length} / ${S.list.length} 施設`;
   $('#list').innerHTML = rows.map((f) => {
     const warn = [];
@@ -327,20 +349,28 @@ function renderList() {
     if (!f.has_season) warn.push('<span class="badge warn">季節指数なし</span>');
     if (f.csv_on && !f.plans) warn.push('<span class="badge warn">料金プランなし</span>');
     return `<tr data-id="${f.id}" class="${S.sel?.id === f.id ? 'on' : ''} ${f.ended ? 'ended' : ''}">
+      <td class="pick">${S.me?.edit ? `<input type="checkbox" class="pk" ${S.pick.has(f.id) ? 'checked' : ''}>` : ''}</td>
       <td>${esc(f.name)} ${f.ended ? '<span class="badge">管理終了</span>' : ''} ${warn.join('')}</td>
       <td>${esc(f.claude_id)}</td><td>${esc(f.area_group)}</td><td>${esc(f.ward)}</td><td>${esc(f.br_cat)}</td>
       <td>${f.csv_on ? '<span class="badge on">出す</span>' : ''}</td>
       <td class="num">${yen(f.base_price)}${ratio(f)}</td><td class="num pc" data-k="holiday_pct">${pct(f, 'holiday_pct', 1)}</td>
-      <td class="num pc${paceAttr(f, 'lt_down_180')}" data-k="lt_down_180">${pct(f, 'lt_down_180', -1)}</td><td class="num pc${paceAttr(f, 'lt_down_90')}" data-k="lt_down_90">${pct(f, 'lt_down_90', -1)}</td><td class="num pc${paceAttr(f, 'lt_down_30')}" data-k="lt_down_30">${pct(f, 'lt_down_30', -1)}</td>
+      <td class="num pc${paceAttr(f, 'lt_down_180')}" data-k="lt_down_180">${pct(f, 'lt_down_180', -1)}${occTag(f, 'lt_down_180')}</td><td class="num pc${paceAttr(f, 'lt_down_90')}" data-k="lt_down_90">${pct(f, 'lt_down_90', -1)}${occTag(f, 'lt_down_90')}</td><td class="num pc${paceAttr(f, 'lt_down_30')}" data-k="lt_down_30">${pct(f, 'lt_down_30', -1)}${occTag(f, 'lt_down_30')}</td>
       <td class="num">${yen(f.avg_price)}</td><td class="num">${yen(f.p75_price)}</td>
       <td>${busyText(f.busy) ? `<span class="badge busy">${busyText(f.busy)}</span>` : ''}</td>
       <td class="num">${f.plans || ''}</td>
       <td class="note">${esc(f.updated_by || '')}</td></tr>`;
-  }).join('') || '<tr><td colspan="16" class="empty">当てはまる施設がありません。</td></tr>';
+  }).join('') || '<tr><td colspan="17" class="empty">当てはまる施設がありません。</td></tr>';
+  updateBulk();
 }
 ['q', 'area', 'br', 'onlyOn', 'showEnded'].forEach((id) => $('#' + id).addEventListener('input', renderList));
 $('#list').addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+  if (e.target.closest('td.pick')) {   // 選ぶ欄は施設を開かない
+    const x = tr.querySelector('input.pk'); if (!x) return;
+    if (e.target !== x) x.checked = !x.checked;
+    x.checked ? S.pick.add(Number(tr.dataset.id)) : S.pick.delete(Number(tr.dataset.id));
+    updateBulk(); return;
+  }
   if (isDirty() && !confirm('保存していない変更があります。捨てて別の施設を開きますか？')) return;
   select(Number(tr.dataset.id));
   // %のマスを押したら、その入力欄へ
@@ -488,6 +518,60 @@ $('#save').onclick = async () => {
 };
 window.addEventListener('beforeunload', (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
+// ── 繁忙日の一括編集（一覧で✓した施設に、同じ期間をまとめて入れる・消す） ──
+function updateBulk() {
+  const ids = new Set(S.list.map((f) => f.id));
+  for (const id of [...S.pick]) if (!ids.has(id)) S.pick.delete(id);
+  $('#bulk').classList.toggle('show', !!S.me?.edit && S.pick.size > 0);
+  $('#bulkN').textContent = S.pick.size;
+  const vis = S.rows.map((f) => f.id), on = vis.filter((id) => S.pick.has(id)).length;
+  const all = $('#pickAll'); all.checked = vis.length > 0 && on === vis.length; all.indeterminate = on > 0 && on < vis.length;
+  all.style.visibility = S.me?.edit ? '' : 'hidden';
+}
+$('#pickAll').addEventListener('change', (e) => {
+  for (const f of S.rows) e.target.checked ? S.pick.add(f.id) : S.pick.delete(f.id);
+  renderList();
+});
+document.querySelectorAll('input[name=bkMode]').forEach((x) => x.addEventListener('change', () => {
+  const pct = $('input[name=bkMode]:checked').value === 'pct';
+  $('#bkHint').textContent = pct ? '%（例 150 = 基本料金の1.5倍。施設ごとに計算）' : '（全施設に同じ金額）';
+}));
+$('#bkClear').onclick = () => { S.pick.clear(); renderList(); };
+$('#bkAdd').onclick = () => bulkBusy(false);
+$('#bkDel').onclick = () => bulkBusy(true);
+async function bulkBusy(del) {
+  const from = $('#bkFrom').value, to = $('#bkTo').value || from;
+  if (!from) return toast('日付を入れてください');
+  if (to < from) return toast('終わりの日が始まりの日より前です');
+  const days = []; for (let d = from; d <= to; d = nextDay(d)) { days.push(d); if (days.length > 400) return toast('期間が長すぎます（400日まで）'); }
+  const mode = $('input[name=bkMode]:checked').value, v = num($('#bkVal').value), r = S.defaults.rate_round || 100;
+  if (!del) {
+    if (mode === 'yen' && (!v || v < 1000)) return toast('金額を 1,000 円以上で入れてください');
+    if (mode === 'pct' && (!v || v < 10 || v > 1000)) return toast('% は 10〜1000 で入れてください（150 なら基本料金の1.5倍）');
+  }
+  const fs = S.list.filter((f) => S.pick.has(f.id));
+  const skip = mode === 'pct' && !del ? fs.filter((f) => !f.base_price) : [];
+  const go = fs.filter((f) => !skip.includes(f));
+  if (!go.length) return toast('基本料金が入っている施設がありません');
+  const span = `${md(from)}${to !== from ? ' 〜 ' + md(to) : ''}（${days.length}日）`;
+  const what = del ? 'の繁忙日を消します' : mode === 'yen' ? `を ${yen(v)} 円にします` : `を 基本料金の${v}% にします`;
+  if (!confirm(`${go.length} 施設の ${span} ${what}。${skip.length ? `\n基本料金が無い ${skip.length} 施設は飛ばします。` : ''}\nすぐ保存します。よろしいですか？`)) return;
+  if (S.sel && go.some((f) => f.id === S.sel.id) && isDirty() && !confirm('開いている施設に保存していない変更があります。捨てて進めますか？')) return;
+  $('#bkAdd').disabled = $('#bkDel').disabled = true;
+  let ok = 0; const ng = [];
+  for (const f of go) {
+    const b = { ...(f.busy || {}) };
+    const price = mode === 'yen' ? v : Math.round(f.base_price * v / 100 / r) * r;
+    for (const d of days) del ? delete b[d] : (b[d] = price);
+    try { await call('/api/save', { id: f.id, patch: {}, busy: b }); ok++; }
+    catch (e) { ng.push(`${f.name}: ${e.message}`); }
+    $('#bulkN').textContent = `${S.pick.size}（${ok}/${go.length} 保存済み）`;
+  }
+  $('#bkAdd').disabled = $('#bkDel').disabled = false;
+  toast(`${ok} 施設を保存しました${ng.length ? `。保存できなかった施設: ${ng.join(' / ')}` : ''}`, ng.length ? 8000 : 3000);
+  await loadList(true);
+}
+
 // ── 値段のお試し ──
 async function refreshPreview() {
   const f = S.sel; if (!f) return;
@@ -567,12 +651,7 @@ $('#csvBtn').onclick = async () => {
   $('#csvBtn').disabled = !S.me?.edit;
 };
 
-// 一旦全開放（2026-12-21 大門さん指示）: ログインしていなければ共用のゲストで自動で入る。?login を付けて開くと通常のログイン画面。
-// 戻すときは public.editors の guest@invoice-editor.test を active=false にして、この自動ログインを消す
-const GUEST = { email: 'guest@invoice-editor.test', password: 'Dw5m67V3DhWfXY_s8O7uCMVP' };
-const guestLogin = async () => { if (new URLSearchParams(location.search).has('login')) return; await sb.auth.signInWithPassword(GUEST).catch(() => {}); };
-let { data } = await sb.auth.getSession();
-if (!data.session) { await guestLogin(); ({ data } = await sb.auth.getSession()); }
+const { data } = await sb.auth.getSession();
 if (data.session) start(); else showLogin();
 </script>
 </body>
