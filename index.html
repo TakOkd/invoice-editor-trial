@@ -203,7 +203,8 @@ let sb = null;
 const AUTH_ERR = /error_code=([^&]+)/.exec(location.hash)?.[1] || '';
 if (REMOTE) {
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-  sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
+  // タブ間の鍵（navigator.locks）は使わない。止まった別タブが鍵を持ったままだと、リンクから開いたタブがずっと待ち続ける
+  sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true, lock: async (_name, _timeout, fn) => fn() } });
 }
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1507,7 +1508,10 @@ function applyRoles(w) {
 const startMonth = () => Promise.resolve(openMonth(false)).catch(() => {}).then(goHash).catch((e) => toast('開けませんでした: ' + e.message, 6000));
 if (REMOTE) {
   $('#logout').style.display = ''; $('#setPwBtn').style.display = '';
+  // 10 秒たっても読み込みが進まないときは案内を出す
+  const slow = setTimeout(() => showLogin('読み込みが止まっています。このサイトを開いている他のタブをすべて閉じてから、このページを再読み込みしてください。'), 10000);
   const { data } = await sb.auth.getSession();
+  clearTimeout(slow);
   // 料金表（市場分析側の画面。rates/ に置く）は rates_view のロールがある人にだけ出す
   // ロールを先に読んでから月を開く（料金表だけの人は ② を読みに行かない）
   const begin = () => api('/api/whoami').then(applyRoles).catch(() => {}).then(startMonth);

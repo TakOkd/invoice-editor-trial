@@ -109,7 +109,7 @@ const SUPABASE_URL = 'https://ehevchnnbschvgraxitn.supabase.co';
 const PUBLISHABLE_KEY = 'sb_publishable_VeKYS5gkeiZ0e1zfwA2zDw_wvxwV4sa';
 const FN = SUPABASE_URL + '/functions/v1/rates-editor';
 const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-const sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true } });
+const sb = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: true, detectSessionInUrl: true, lock: async (_n, _t, fn) => fn() } });
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
