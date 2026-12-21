@@ -174,7 +174,9 @@ const yen = (n) => (n == null || n === '' ? '' : Number(n).toLocaleString('ja-JP
 function toast(msg, ms = 3500) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = 'none'), ms); }
 
 async function call(path, body, raw = false) {
-  const { data } = await sb.auth.getSession();
+  let { data } = await sb.auth.getSession();
+  // 別のタブが古いログインを片付けたときなどに消えていたら、ゲストで入り直す
+  if (!data.session) { await guestLogin(); ({ data } = await sb.auth.getSession()); }
   if (!data.session) { showLogin(); throw new Error('ログインしてください'); }
   const headers = { Authorization: 'Bearer ' + data.session.access_token, apikey: PUBLISHABLE_KEY };
   if (body) headers['Content-Type'] = 'application/json';

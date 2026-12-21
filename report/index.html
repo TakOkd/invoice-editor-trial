@@ -120,7 +120,9 @@ const signed = (v) => (v >= 0 ? '+' : '') + Math.round(v * 100) + '%';
 function toast(msg, ms = 3500) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = 'none'), ms); }
 
 async function call(path, opt = {}) {
-  const { data } = await sb.auth.getSession();
+  let { data } = await sb.auth.getSession();
+  // 別のタブが古いログインを片付けたときなどに消えていたら、ゲストで入り直す
+  if (!data.session) { await guestLogin(); ({ data } = await sb.auth.getSession()); }
   if (!data.session) { showLogin(); throw new Error('ログインしてください'); }
   const r = await fetch(FN + path, { ...opt, headers: { Authorization: 'Bearer ' + data.session.access_token, apikey: PUBLISHABLE_KEY, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } });
   const j = await r.json().catch(() => ({}));

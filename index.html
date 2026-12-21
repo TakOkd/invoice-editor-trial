@@ -226,7 +226,9 @@ async function api(path, body) {
   const headers = body ? { 'Content-Type': 'application/json' } : {};
   let url = path;
   if (REMOTE) {
-    const { data } = await sb.auth.getSession();
+    let { data } = await sb.auth.getSession();
+    // 別のタブが古いログインを片付けたときなどに消えていたら、ゲストで入り直す
+    if (!data.session) { await guestLogin(); ({ data } = await sb.auth.getSession()); }
     if (!data.session) { showLogin(); throw new Error('ログインしてください'); }
     url = SUPABASE_URL + '/functions/v1/invoice-editor' + path;
     headers.Authorization = 'Bearer ' + data.session.access_token;
